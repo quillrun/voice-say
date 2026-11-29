@@ -17,16 +17,6 @@ def _render_cols() -> set[str]:
     return {r[1] for r in _db._c().execute("PRAGMA table_info(renders)")}
 
 
-def test_init_schema_adds_resume_columns(isolated_paths):
-    cols = _render_cols()
-    assert "resume_full_text" in cols
-    assert "resume_char_offset" in cols
-
-
-def test_init_schema_adds_render_elapsed_column(isolated_paths):
-    assert "render_elapsed_s" in _render_cols()
-
-
 def test_init_schema_is_idempotent(isolated_paths):
     # Running the schema/migration twice must not raise (duplicate-column
     # ALTER would error) and must leave exactly one of each column.
@@ -39,7 +29,7 @@ def test_init_schema_is_idempotent(isolated_paths):
     assert cols.count("render_elapsed_s") == 1
 
 
-def test_migration_backfills_a_preexisting_table(isolated_paths, monkeypatch):
+def test_migration_backfills_a_preexisting_table(isolated_paths):
     """Simulate an OLD db: drop the resume columns by recreating renders
     without them, then run the migration and assert it adds them back."""
     conn = _db._c()
@@ -68,17 +58,11 @@ def test_migration_backfills_a_preexisting_table(isolated_paths, monkeypatch):
     assert "render_elapsed_s" in cols
 
 
-def test_insert_render_round_trips_resume_fields(isolated_paths):
+def test_insert_render_round_trips_resume_fields(isolated_paths, render_row):
     """An entry carrying resume_* fields persists and reads back; an entry
     WITHOUT them inserts NULL (back-compat with pre-resume callers)."""
-    base = {
-        "ts": "2026-06-01T00:00:00.000000Z", "kind": "render",
-        "backend": "kokoro", "voice": "af_alloy", "speed": 1.0,
-        "format": "mp3", "chars": 5, "words": 1, "duration_s": 1.0,
-        "bytes": 100, "archive_name": "a.mp3", "archive_path": "/tmp/a.mp3",
-        "text": "hello", "tags": ["draft"],
-        "resume_full_text": "hello world", "resume_char_offset": 5,
-    }
+    base = render_row("2026-06-01T00:00:00.000000Z", duration_s=1.0, text="hello", tags=["draft"],
+                      resume_full_text="hello world", resume_char_offset=5)
     _db.insert_render(base)
     got = _db.get_render(base["ts"])
     assert got["resume_full_text"] == "hello world"
@@ -110,16 +94,11 @@ def test_build_entry_carries_render_elapsed():
     assert untimed["render_elapsed_s"] is None
 
 
-def test_insert_render_round_trips_render_elapsed(isolated_paths):
+def test_insert_render_round_trips_render_elapsed(isolated_paths, render_row):
     """render_elapsed_s persists and reads back; an entry without it inserts
     NULL (so historical/legacy rows read as None → the client shows Unknown)."""
-    base = {
-        "ts": "2026-06-01T00:00:00.000000Z", "kind": "render",
-        "backend": "kokoro", "voice": "af_alloy", "speed": 1.0,
-        "format": "mp3", "chars": 5, "words": 1, "duration_s": 1.0,
-        "bytes": 100, "archive_name": "a.mp3", "archive_path": "/tmp/a.mp3",
-        "text": "hello", "tags": [], "render_elapsed_s": 8.137,
-    }
+    base = render_row("2026-06-01T00:00:00.000000Z", duration_s=1.0, text="hello",
+                      render_elapsed_s=8.137)
     _db.insert_render(base)
     got = _db.get_render(base["ts"])
     assert got["render_elapsed_s"] is not None
@@ -133,26 +112,19 @@ def test_insert_render_round_trips_render_elapsed(isolated_paths):
     assert _db.get_render(legacy["ts"])["render_elapsed_s"] is None
 
 
-def _row(ts: str, text: str) -> dict:
-    return {"ts": ts, "kind": "say", "backend": "kokoro", "voice": "v", "speed": 1.0,
-            "format": "wav", "chars": len(text), "words": len(text.split()),
-            "duration_s": 1.0, "bytes": 1, "archive_name": "a.wav",
-            "archive_path": "/x/a.wav", "text": text, "tags": []}
-
-
-def test_search_forgets_a_row_deleted_by_hand(isolated_paths):
-    _db.insert_render(_row("2026-01-01T00:00:00Z", "apple tart"))
-    _db.insert_render(_row("2026-01-02T00:00:00Z", "banana bread"))
+def test_search_forgets_a_row_deleted_by_hand(isolated_paths, render_row):
+    _db.insert_render(render_row("2026-01-01T00:00:00Z", text="apple tart"))
+    _db.insert_render(render_row("2026-01-02T00:00:00Z", text="banana bread"))
     _db._c().execute("DELETE FROM renders WHERE ts = '2026-01-02T00:00:00Z'")
-    _db.insert_render(_row("2026-01-03T00:00:00Z", "cherry pie"))   # reuses the rowid
+    _db.insert_render(render_row("2026-01-03T00:00:00Z", text="cherry pie"))   # reuses the rowid
     assert _db.search("banana") == []
     assert [r["ts"] for r in _db.search("cherry")] == ["2026-01-03T00:00:00Z"]
 
 
-def test_old_db_index_is_rebuilt_once(isolated_paths):
-    _db.insert_render(_row("2026-01-01T00:00:00Z", "banana bread"))
+def test_old_db_index_is_rebuilt_once(isolated_paths, render_row):
+    _db.insert_render(render_row("2026-01-01T00:00:00Z", text="banana bread"))
     _db._c().executescript("DROP TRIGGER renders_ad; DROP TRIGGER renders_au;")
     _db._c().execute("DELETE FROM renders")                          # a delete the index never saw
-    _db.insert_render(_row("2026-01-02T00:00:00Z", "cherry pie"))
+    _db.insert_render(render_row("2026-01-02T00:00:00Z", text="cherry pie"))
     _db.init_schema()
     assert _db.search("banana") == []

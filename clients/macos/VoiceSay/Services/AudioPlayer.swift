@@ -20,8 +20,6 @@ import Observation
 import AppKit
 
 extension Notification.Name {
-    /// Fired by HistoryStore when another source claims playback.
-    static let playbackTakenByOther = Notification.Name("playbackTakenByOther")
     /// Header button / ⌥⌘S → ContentView shows or hides the sidebar.
     static let toggleSidebar = Notification.Name("toggleSidebar")
 }
@@ -63,7 +61,7 @@ final class AudioPlayer: NSObject {
         let elapsed = sleepTickAt.map { now.timeIntervalSince($0) } ?? 0
         sleepTickAt = now
         guard let remaining = sleepRemaining, isPlaying else { return }
-        let left = Self.sleepCountdown(remaining, elapsed: elapsed, playing: true)
+        let left = Self.sleepCountdown(remaining, elapsed: elapsed)
         sleepRemaining = left
         let volume = Self.sleepVolume(remaining: left, fade: Self.sleepFadeS)
         player?.volume = volume
@@ -81,11 +79,10 @@ final class AudioPlayer: NSObject {
         updateNowPlaying()
     }
 
-    /// Sleep time left after a tick `elapsed` seconds long: spent only while
-    /// playing; a tick gap over a second (timer stalled) counts as one second.
-    nonisolated static func sleepCountdown(_ remaining: TimeInterval, elapsed: TimeInterval,
-                                           playing: Bool) -> TimeInterval {
-        playing ? remaining - min(1, max(0, elapsed)) : remaining
+    /// Sleep time left after a playing tick `elapsed` seconds long. A tick gap
+    /// over a second (timer stalled) counts as one second.
+    nonisolated static func sleepCountdown(_ remaining: TimeInterval, elapsed: TimeInterval) -> TimeInterval {
+        remaining - min(1, max(0, elapsed))
     }
 
     /// Player volume `remaining` seconds before the sleep deadline: full until
@@ -147,11 +144,8 @@ final class AudioPlayer: NSObject {
     private var queueTimeObserver: Any? = nil
     private var queueEndObserver: NSObjectProtocol? = nil
     /// Title for Now Playing while streaming (no VoiceEntry exists yet).
-    private var streamTitle: String = "rendering…"
     private var streamVoice: String = "voice"
     private var streamBackend: String = ""
-    /// How many chunks have been enqueued — used for the buffer-lead gate.
-    private var streamChunksEnqueued: Int = 0
     /// Every enqueued chunk's duration (and the resume prefix): maps the
     /// queue player's per-item clock to whole-episode time and back.
     private var streamTimeline = StreamTimeline()
@@ -206,11 +200,6 @@ final class AudioPlayer: NSObject {
         // another running copy and stays.
         MpvCompatServer.removeIfStale(socketPath)
         bindRemoteCommands()
-        NotificationCenter.default.addObserver(
-            forName: .playbackTakenByOther, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
-        }
         // Quit cleanup — stop() runs synchronously in the handler (a
         // scheduled Task might not run before the process exits): clears
         // the system Now Playing entry and unlinks the mpv-compat socket so
@@ -315,7 +304,7 @@ final class AudioPlayer: NSObject {
         let resumeAt = entry.progress?.playedS ?? 0
 
         // Capture `self` strongly into the detached task; the AudioPlayer
-        // is a long-lived @StateObject so retain is fine. Using a strong
+        // is a long-lived @State object so retain is fine. Using a strong
         // capture avoids the Swift 6 sendable-closure warning on `weak
         // self` rebinding across the inner `MainActor.run` boundary.
         Task.detached { [self] in
@@ -386,11 +375,9 @@ final class AudioPlayer: NSObject {
         // bug. Force immediate transport instead.
         qp.automaticallyWaitsToMinimizeStalling = false
         queuePlayer = qp
-        streamChunksEnqueued = 0
         streamTotalChunks = ep.totalChunks
         streamStarted = false
         streamUserPaused = !autoplay
-        streamTitle = "rendering…"
         streamVoice = ep.voice
         streamBackend = ep.backend
         episodeTotalS = ep.predictedTotalS
@@ -437,7 +424,7 @@ final class AudioPlayer: NSObject {
         queueEndObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main
         ) { [weak self] note in
-            nonisolated(unsafe) let ended = note.object as? AVPlayerItem
+            let ended = note.object as? AVPlayerItem
             Task { @MainActor in
                 guard let self, let ended,
                       let chunk = self.streamQueued.first(where: { $0.item === ended })?.chunk
@@ -463,7 +450,6 @@ final class AudioPlayer: NSObject {
         let item = AVPlayerItem(url: link)
         streamQueued.append((item, streamChunkURLs.count - 1))
         qp.insert(item, after: nil)
-        streamChunksEnqueued += 1
         renderHeadS = streamTimeline.head
 
         // Respect an explicit user pause — a freshly rendered chunk must not
@@ -475,7 +461,7 @@ final class AudioPlayer: NSObject {
             // episode) so chunk N plays while chunk N+1 renders. The old 1s
             // gate started after a single multi-second chunk, so the queue
             // drained the instant chunk 1 finished — the audible seam.
-            if streamChunksEnqueued >= 2 || streamChunksEnqueued >= streamTotalChunks {
+            if streamChunkURLs.count >= 2 || streamChunkURLs.count >= streamTotalChunks {
                 qp.playImmediately(atRate: Float(playbackRate)); isPlaying = true; isBuffering = false; streamStarted = true
                 updateNowPlaying()
             }
@@ -527,8 +513,7 @@ final class AudioPlayer: NSObject {
     }
 
     /// True once the streaming buffer lead has been met (or playback is already
-    /// running) — the single source for the streaming play-button enabled state,
-    /// previously copy-pasted as `canPlay` / `streamCanPlay` in two views.
+    /// running) — the single source for the streaming play-button enabled state.
     var streamPlayable: Bool { isPlaying || (!isBuffering && streamStarted) }
 
     /// Public teardown of the streaming sub-mode — used by HistoryStore when an
@@ -601,7 +586,6 @@ final class AudioPlayer: NSObject {
         streamQueued.removeAll()
         streamChunkURLs.removeAll()
         streamTimeline = StreamTimeline()
-        streamChunksEnqueued = 0
         streamTotalChunks = 0
         streamStarted = false
         streamDone = false
@@ -912,7 +896,7 @@ final class AudioPlayer: NSObject {
             var info: [String: Any] = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
             if reset {
                 info = [:]
-                info[MPMediaItemPropertyTitle]  = streamTitle
+                info[MPMediaItemPropertyTitle]  = "rendering…"
                 info[MPMediaItemPropertyArtist] = streamVoice
                 info[MPMediaItemPropertyAlbumTitle] = "voice-say · \(streamBackend) (streaming)"
             }
@@ -957,8 +941,7 @@ extension AudioPlayer: AVAudioPlayerDelegate {
         Task { @MainActor in
             // Mark completed at exact duration so the UI shows ✓. Playback
             // state itself is left alone — the tick loop observes the
-            // player's own stop and the UI settles from there (this matches
-            // the behavior before the dead sequential-queue was removed).
+            // player's own stop and the UI settles from there.
             let action = Self.finishAction(isCurrentPlayer: finished === self.player,
                                            hasEntry: self.activeEntry != nil,
                                            sleepAtEndOfEpisode: self.sleepTimer == .endOfEpisode,

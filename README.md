@@ -11,9 +11,11 @@ and one small daemon behind both. Kokoro by default; any OpenAI-compatible speec
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-lightgrey.svg)](#requirements)
-[![Local-only](https://img.shields.io/badge/network-loopback%20only-success.svg)](docs/internals/security.md)
+[![Privacy](https://img.shields.io/badge/privacy-local%20by%20default-success.svg)](docs/internals/security.md)
 
-<img src="docs/images/library.png" alt="The VoiceSay library: renders with titles, voices, tags and stars, a series and categories in the sidebar">
+<a href="docs/media/voicesay-demo.mp4"><img src="docs/media/voicesay-demo-poster.jpg" alt="Play the 72-second VoiceSay demo: a lesson rendered to an episode, read-along, the library, and a coding agent speaking when its tests pass"></a>
+
+<sub>72-second demo · narration voice: Boson AI's Higgs Audio</sub>
 
 </div>
 
@@ -59,35 +61,40 @@ voice-say history --limit 5
 ### Private by default
 
 Synthesis runs on your machine, the daemon listens on `127.0.0.1` only, and there are no accounts
-or API keys. Nothing is metered: render as much as your hardware allows.
+or API keys. Nothing is metered: render as much as your hardware allows. With the default setup
+your text and audio never leave the Mac. The first render downloads the Kokoro model from Hugging
+Face and a spaCy English model once, and read-along fetches Apple's speech asset once. A backend
+you configure on another host receives your text.
 
 ## Quickstart
 
 On a Mac with Apple silicon and Homebrew:
 
 ```bash
+git clone https://github.com/quillrun/voice-say && cd voice-say
 brew install mpv socat ffmpeg espeak-ng python@3.12   # the daemon and Kokoro use Python 3.12
 make setup            # one-time: Python env + config + `voice-say`/`voice-ctl` in ~/.local/bin
-export PATH="$HOME/.local/bin:$PATH"   # if make setup said so; add it to ~/.zshrc to keep it
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc   # if make setup said ~/.local/bin is not on PATH
 make kokoro           # one-time: the default speech backend in its own venv
 make kokoro-run       # terminal 1: the backend on 127.0.0.1:8000
 make run              # terminal 2: the daemon on 127.0.0.1:8890
-voice-say render "Hello from voice-say"   # first render downloads + loads the model; then sub-second
+voice-say render "Hello from voice-say"   # terminal 3: the first render downloads and loads the model, later ones are sub-second
 make app              # optional: build the macOS app → clients/macos/build/VoiceSay.app
 ```
 
 The daemon and the speech backend are separate processes; check both with
 `curl 'http://127.0.0.1:8890/health?deep=1'`. Renders use the configured default backend/voice
-and play immediately — saved to your archive automatically. No account, no keys, nothing leaves
-your machine.
+and play immediately — saved to your archive automatically. No account, no keys. The first render
+needs network access for the model downloads, and after that your text stays on your machine.
 
 ## Backends
 
 The daemon does not synthesize audio itself: it sends each render to a speech server over the
 OpenAI-compatible `POST /v1/audio/speech` contract. The default is Kokoro-82M (Apache-2.0) on
-[mlx-audio](https://github.com/Blaizzy/mlx-audio)'s server, installed by `make kokoro`. Any other
+[mlx-audio](https://github.com/Neywa-Labs/mlx-audio)'s server, installed by `make kokoro`. Any other
 compatible server is an entry with two fields (`url` and `model`); voices are asked from the server when
-it lists them. See [docs/setup/backends.md](docs/setup/backends.md).
+it lists them. The same mlx-audio server runs its other speech models too: an entry with the same `url`
+and another `model`, such as Qwen3-TTS. See [docs/setup/backends.md](docs/setup/backends.md).
 
 ## Documentation
 

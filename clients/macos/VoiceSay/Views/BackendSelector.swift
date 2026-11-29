@@ -37,7 +37,7 @@ struct BackendSelector: View {
                     .frame(width: 8, height: 8)
                     .overlay(Circle().stroke(dotColor.opacity(on ? 0.35 : 0.0), lineWidth: 3))
                     .opacity(down ? 0.65 : 1.0)
-                Text(displayLabel(b))
+                Text(b.compactLabel)
                     .font(.system(size: 12, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -62,10 +62,5 @@ struct BackendSelector: View {
         }
         .buttonStyle(.plain)
         .help(down ? "\(b.label) — offline" : b.label)
-    }
-
-    /// Strip a trailing " (local)" so chips stay compact (via Backend.compactLabel).
-    private func displayLabel(_ b: Backend) -> String {
-        b.compactLabel
     }
 }

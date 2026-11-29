@@ -29,7 +29,7 @@ struct StreamingEpisodePaceTests {
 
     /// Land chunk `seq` at t0 + `at` seconds.
     private func land(_ ep: StreamingEpisode, _ seq: Int, at: Double) {
-        ep.chunks.append(StreamChunk(seq: seq, path: "/tmp/\(seq).wav", durationS: 60,
+        ep.chunks.append(StreamChunk(seq: seq, durationS: 60,
                                      cumulativeChars: seq * 100, landedAt: t0.addingTimeInterval(at)))
     }
 

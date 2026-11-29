@@ -34,7 +34,7 @@ struct KeyboardShortcutsSheet: View {
                             ForEach(group.rows) { row in
                                 HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
                                     HStack(spacing: Spacing.xs) {
-                                        ForEach(row.caps, id: \.self) { cap in keyCap(cap) }
+                                        ForEach(row.caps, id: \.self) { cap in KeyCap(cap) }
                                     }
                                     .frame(width: 112, alignment: .leading)
                                     Text(row.action)
@@ -82,8 +82,6 @@ struct KeyboardShortcutsSheet: View {
         }
         .padding(.horizontal, Spacing.lg).padding(.vertical, Spacing.md)
     }
-
-    private func keyCap(_ cap: String) -> some View { KeyCap(cap) }
 }
 
 /// One key cap ("⌘/", "Space"): the sheet's rows and the Settings row.

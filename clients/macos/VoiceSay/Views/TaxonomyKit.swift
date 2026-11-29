@@ -237,7 +237,7 @@ private struct TaxonomySelectRow<Content: View>: View {
             HStack(spacing: Spacing.sm) {
                 content()
                 Spacer()
-                check
+                TaxonomyCheck(on: selected)
             }
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.sm)
@@ -250,14 +250,18 @@ private struct TaxonomySelectRow<Content: View>: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
 
-    private var check: some View {
+/// The round selection mark: accent disc with a checkmark when on, an empty ring when off.
+struct TaxonomyCheck: View {
+    let on: Bool
+
+    var body: some View {
         ZStack {
-            Circle().fill(selected ? Tokens.accent : Color.clear)
-            Circle().stroke(selected ? Color.clear : Tokens.borderStrong, lineWidth: 1)
-            if selected {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
+            Circle().fill(on ? Tokens.accent : Color.clear)
+            Circle().stroke(on ? Color.clear : Tokens.borderStrong, lineWidth: 1)
+            if on {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Tokens.bg)
             }
         }

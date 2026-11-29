@@ -109,18 +109,6 @@ final class DaemonClient: @unchecked Sendable {
                        timeout: 3)
     }
 
-    func postOverlay(ts: String,
-                     starred: Bool? = nil,
-                     deleted: Bool? = nil,
-                     tags: [String]? = nil,
-                     removedTags: [String]? = nil,
-                     bookmarks: [Bookmark]? = nil,
-                     title: String? = nil) async throws -> Overlay {
-        try await postOverlay(ts: ts, request: OverlayRequest(starred: starred, deleted: deleted,
-                                                              tags: tags, removedTags: removedTags,
-                                                              bookmarks: bookmarks, title: title))
-    }
-
     func postOverlay(ts: String, request: OverlayRequest) async throws -> Overlay {
         try await post("/overlays/\(ts)", body: request, timeout: 3)
     }

@@ -16,7 +16,7 @@ An AI assistant or a script can speak through voice-say without ever touching th
 
 ## Accessibility and read-aloud
 
-For read-aloud and accessibility, voice-say turns on-screen text into clear spoken audio entirely offline — useful when you would rather listen than read, or cannot read comfortably. Select a voice that suits you and send text from the CLI or the macOS app; the app gives you an expandable inline player with a waveform scrubber, media-key and Control Center integration, and bookmarks, so you can pause, seek, and resume long passages. Nothing is sent to a cloud service, which matters when the text being read aloud is private.
+For read-aloud and accessibility, voice-say turns on-screen text into clear spoken audio on your own machine, offline once set up — useful when you would rather listen than read, or cannot read comfortably. Select a voice that suits you and send text from the CLI or the macOS app; the app gives you an expandable inline player with a waveform scrubber, media-key and Control Center integration, and bookmarks, so you can pause, seek, and resume long passages. With the default setup nothing is sent to a cloud service, which matters when the text being read aloud is private.
 
 ## Drafting podcasts and longform
 

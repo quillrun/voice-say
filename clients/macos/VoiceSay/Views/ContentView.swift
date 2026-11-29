@@ -247,11 +247,11 @@ struct ContentView: View {
                     .zIndex(3)
             }
             if let id = router.tagDialogEntryID {
-                TagPicker(entryID: id)
+                TagAssignEditor(entryID: id)
                     .zIndex(4)
             }
             if router.taxonomyManagerOpen {
-                TaxonomyManager()
+                TaxonomyManageView()
                     .zIndex(4)
             }
             if router.shortcutsOpen {
@@ -339,7 +339,3 @@ struct ContentView: View {
         // elements). The X clears it; a new error replaces the text.
     }
 }
-
-// Subviews have moved to their own files in this directory:
-//   HeaderView.swift, Sidebar.swift, CommitRow.swift,
-//   Popovers.swift, EmptyState.swift, ../Theme/Formatters.swift.

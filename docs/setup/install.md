@@ -2,8 +2,9 @@
 
 Get voice-say running locally: prerequisites, the plug-and-play `make` flow, and a health check.
 
-voice-say is a **local-only** text-to-speech system. There are no API keys and no
-cloud calls. A single Python daemon owns the render pipeline; thin clients (the `voice-say`
+voice-say is a **local** text-to-speech system. There are no API keys, and with the
+default setup your text and audio never leave the Mac. The first render downloads the voice model
+and a spaCy English model once, and read-along fetches Apple's speech asset once. A single Python daemon owns the render pipeline; thin clients (the `voice-say`
 command line and a macOS app) talk to it over loopback HTTP at `127.0.0.1:8890`.
 
 ## Prerequisites
@@ -26,7 +27,7 @@ make doctor   # optional: check deps (mpv / socat / ffmpeg)
 make kokoro       # one time: the default backend in its own venv
 make kokoro-run   # terminal 1: the backend on 127.0.0.1:8000
 make run          # terminal 2: the daemon (reads port from config/env)
-voice-say render "Hello from voice-say"
+voice-say render "Hello from voice-say"   # terminal 3
 ```
 
 `make setup` builds the daemon venv, installs the package + the `voice-say`/`voice-ctl` CLI
@@ -66,7 +67,8 @@ The speech backend is not covered by this; start it as before.
 `voice_say.retention` moves audio that was played to the end and not played again
 for 180 days into `voice-archive/.cold/` (starred and bookmarked entries stay). The
 row and transcript stay in the library, and `GET /audio/{ts}` still serves a moved
-file. Try it first with `.venv/bin/python -m voice_say.retention --dry-run`
+file. Nothing is deleted, and no disk space is freed. Adding `--purge` deletes that old audio
+for good, including what was already moved to `.cold/`. Try it first with `.venv/bin/python -m voice_say.retention --dry-run`
 from `daemon/`. To run it monthly (04:00 on the 1st), install its LaunchAgent the
 same way:
 

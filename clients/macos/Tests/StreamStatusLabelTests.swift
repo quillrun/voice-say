@@ -18,7 +18,7 @@ struct StreamStatusLabelTests {
         let ep = StreamingEpisode(id: "t", predictedTotalS: 100, totalChunks: totalChunks,
                                   chars: 1000, backend: "qwen3", voice: "af_alloy", fullText: "x")
         if rendered > 0 {
-            for i in 1...rendered { ep.chunks.append(StreamChunk(seq: i, path: "/tmp/\(i).mp3", durationS: 1, cumulativeChars: i * 100)) }
+            for i in 1...rendered { ep.chunks.append(StreamChunk(seq: i, durationS: 1, cumulativeChars: i * 100)) }
         }
         return ep
     }

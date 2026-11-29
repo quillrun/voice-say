@@ -224,13 +224,7 @@ def test_reload_from_disk_picks_up_external_appends(isolated_paths):
     assert set(s.history.keys()) == {"2026-05-26T01:00:00Z"}
 
     # External append (simulates register-fn.sh).
-    _db.insert_render({
-        "ts": "2026-05-26T02:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3", "chars": 5,
-        "words": 1, "duration_s": 0.0, "bytes": 100,
-        "archive_name": "ep-99-qwen3.mp3", "archive_path": "/tmp/x.mp3",
-        "text": "x", "tags": [],
-    })
+    _seed_db([{"ts": "2026-05-26T02:00:00Z", "backend": "qwen3", "archive_name": "ep-99-qwen3.mp3"}])
 
     counts = s.reload_from_disk()
     assert set(s.history.keys()) == {

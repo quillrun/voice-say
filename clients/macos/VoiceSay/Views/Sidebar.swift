@@ -82,8 +82,7 @@ struct Sidebar: View {
                    : "Delete #\(tag) from \(count) render\(count == 1 ? "" : "s")?"
     }
 
-    // Bookmarks + Starred, moved off the header stat bar. Each opens the
-    // same popover the header used (jump-to-bookmark / jump-to-starred).
+    // Bookmarks + Starred collection rows.
     private var librarySection: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack {
@@ -114,15 +113,10 @@ struct Sidebar: View {
         }
     }
 
-    /// Clear the mutually-exclusive COLLECTION axes (the selected row then sets
-    /// its own). Leaves the TAGS refinement intact so Bookmarks/Starred combine
-    /// with an active tag filter (#3 — orthogonal axes).
-    private func clearLibrarySelection() {
-        store.clearCollectionAxes()
-    }
-
-    private func selectBookmarks() { clearLibrarySelection(); store.bookmarksFilter = true }
-    private func selectStarred() { clearLibrarySelection(); store.starredFilter = true }
+    // Clearing the collection axes leaves the TAGS refinement intact, so
+    // Bookmarks/Starred combine with an active tag filter.
+    private func selectBookmarks() { store.clearCollectionAxes(); store.bookmarksFilter = true }
+    private func selectStarred() { store.clearCollectionAxes(); store.starredFilter = true }
 
     private func libraryRow(icon: String, label: String, count: Int,
                             active: Bool, action: @escaping () -> Void) -> some View {
@@ -201,7 +195,7 @@ struct Sidebar: View {
             ForEach(all, id: \.name) { s in
                 libraryRow(icon: "books.vertical", label: s.name, count: s.count,
                            active: store.seriesFilter == s.name) {
-                    clearLibrarySelection()
+                    store.clearCollectionAxes()
                     store.seriesFilter = s.name
                 }
             }
@@ -429,9 +423,8 @@ struct Sidebar: View {
             .foregroundStyle(Tokens.ultraDim)
     }
 
-    // Parity with CATEGORIES: a "+" to add (declare) a tag and a right-click
-    // "Delete tag" that removes it everywhere (incl. immutable server tags,
-    // via the overlay suppression list).
+    // Parity with CATEGORIES: a right-click "Delete tag" removes the tag
+    // everywhere (incl. immutable server tags, via the overlay suppression list).
     private var tagsSection: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack {

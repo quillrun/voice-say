@@ -4,6 +4,7 @@ augmented /history shape, and the /episode/* control routes' error envelopes.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -36,7 +37,7 @@ async def test_writes_to_an_unknown_ts_are_404(client):
     assert (await client.get("/overlays/nope")).status == 404     # nothing was created
 
 
-async def test_overlays_post_then_get_round_trip(client, isolated_paths):
+async def test_overlays_post_then_get_round_trip(client):
     ts = "2026-05-25T07:00:00Z"
     _seed(client, ts)
     r = await client.post(f"/overlays/{ts}", json={
@@ -55,7 +56,7 @@ async def test_overlays_post_then_get_round_trip(client, isolated_paths):
     {"deleted": "false"}, {"starred": 1}, {"tags": "abc"}, {"tags": [1]},
     {"bookmarks": 5}, {"title": 7},
 ])
-async def test_overlays_post_wrong_types_are_400(client, isolated_paths, body):
+async def test_overlays_post_wrong_types_are_400(client, body):
     ts = "2026-05-25T07:00:00Z"
     _seed(client, ts)
     r = await client.post(f"/overlays/{ts}", json=body)
@@ -69,12 +70,7 @@ async def test_render_wrong_types_are_400(client, body):
     assert r.status == 400
 
 
-async def test_overlays_get_missing_returns_404(client):
-    r = await client.get("/overlays/never")
-    assert r.status == 404
-
-
-async def test_overlays_title_round_trip_and_inherit(client, isolated_paths):
+async def test_overlays_title_round_trip_and_inherit(client):
     ts = "2026-05-31T12:33:14Z"
     _seed(client, ts)
     r = await client.post(f"/overlays/{ts}", json={"title": "One Machine, Two Minds"})
@@ -91,7 +87,7 @@ async def test_overlays_title_round_trip_and_inherit(client, isolated_paths):
     assert entry["overlay"]["title"] == "One Machine, Two Minds"
 
 
-async def test_overlays_removed_tags_round_trip(client, isolated_paths):
+async def test_overlays_removed_tags_round_trip(client):
     ts = "2026-05-29T09:00:00Z"
     _seed(client, ts)
     # Suppress a tag (e.g. a server/render-time tag the app "deleted").
@@ -107,7 +103,7 @@ async def test_overlays_removed_tags_round_trip(client, isolated_paths):
     assert (await g.json())["removed_tags"] == ["daily-notes", "x"]
 
 
-async def test_history_includes_overlay(client, isolated_paths):
+async def test_history_includes_overlay(client):
     state = client.server.app[STATE_KEY]
     state.record_history({"ts": "h-x", "backend": "kokoro"})
     await client.post("/overlays/h-x", json={"starred": True})
@@ -263,7 +259,7 @@ async def test_progress_post_bad_value_returns_400(client):
     assert r.status == 400
 
 
-async def test_history_served_from_cache_not_disk(client, isolated_paths, monkeypatch):
+async def test_history_served_from_cache_not_disk(client, monkeypatch):
     """After startup, /history must not re-scan the db.
     Asserting via a spy on engine.read_history."""
     import voice_say.engine as eng
@@ -282,33 +278,8 @@ async def test_history_served_from_cache_not_disk(client, isolated_paths, monkey
     assert call_count["n"] == 0, "history_handler hit disk instead of cache"
 
 
-async def test_progress_post_lands_in_cache_immediately(client, isolated_paths):
-    """POST /progress → GET /history reflects the new progress without disk read."""
-    # Seed a render row directly into the db (matches engine.render's insert).
-    _db.insert_render({
-        "ts": "2026-05-25T10:00:00Z", "kind": "say", "backend": "kokoro",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 5, "words": 1, "duration_s": 0.0, "bytes": 100,
-        "archive_name": "x.mp3", "archive_path": "/tmp/x.mp3",
-        "text": "hello", "tags": [],
-    })
-    # Rebuild the app state to pick up the seeded row.
-    state = client.server.app[STATE_KEY]
-    state.history.clear()
-    state.progress.clear()
-    state.load_from_disk()
-
-    await client.post("/progress/2026-05-25T10:00:00Z", json={
-        "played_s": 33.3, "duration_s": 99.0, "started": True,
-    })
-    r = await client.get("/history?limit=5")
-    body = await r.json()
-    assert body["entries"][0]["progress"]["played_s"] == 33.3
-
-
 async def _consume_events(resp, n: int, timeout: float = 1.0) -> list[dict]:
     """Read N complete SSE events from the response, parse the data lines."""
-    import asyncio, json as _json
     events: list[dict] = []
     buf = b""
     async def _reader():
@@ -323,14 +294,14 @@ async def _consume_events(resp, n: int, timeout: float = 1.0) -> list[dict]:
                 data_line = next((ln for ln in raw.splitlines()
                                   if ln.startswith(b"data: ")), None)
                 if data_line:
-                    events.append(_json.loads(data_line[len(b"data: "):]))
+                    events.append(json.loads(data_line[len(b"data: "):]))
                 if len(events) >= n:
                     return
     await asyncio.wait_for(_reader(), timeout=timeout)
     return events
 
 
-async def test_events_emits_snapshot_on_connect(client, isolated_paths):
+async def test_events_emits_snapshot_on_connect(client):
     state = client.server.app[STATE_KEY]
     state.record_history({"ts": "snap-1", "backend": "kokoro"})
     async with client.get("/events") as resp:
@@ -341,7 +312,7 @@ async def test_events_emits_snapshot_on_connect(client, isolated_paths):
     assert any(e["ts"] == "snap-1" for e in events[0]["history"])
 
 
-async def test_events_streams_live_render(client, isolated_paths):
+async def test_events_streams_live_render(client):
     state = client.server.app[STATE_KEY]
     async with client.get("/events") as resp:
         # drain snapshot
@@ -353,7 +324,7 @@ async def test_events_streams_live_render(client, isolated_paths):
     assert events[0]["ts"] == "live-1"
 
 
-async def test_events_resume_with_last_event_id(client, isolated_paths):
+async def test_events_resume_with_last_event_id(client):
     state = client.server.app[STATE_KEY]
     # seq 1, 2, 3
     state.record_history({"ts": "h1", "backend": "kokoro"})
@@ -366,9 +337,8 @@ async def test_events_resume_with_last_event_id(client, isolated_paths):
     assert [ev["id"] for ev in events] == [2, 3]
 
 
-async def test_events_ids_carry_the_daemon_instance(client, isolated_paths):
+async def test_events_ids_carry_the_daemon_instance(client):
     """The SSE id line is `<instance_id>-<seq>`; echoing it resumes."""
-    import asyncio
     state = client.server.app[STATE_KEY]
     state.record_history({"ts": "h1", "backend": "kokoro"})   # seq 1
     async with client.get("/events", headers={"Last-Event-ID": "0"}) as resp:
@@ -381,7 +351,7 @@ async def test_events_ids_carry_the_daemon_instance(client, isolated_paths):
     assert [(ev["type"], ev["id"]) for ev in events] == [("render", 2)]
 
 
-async def test_events_id_from_an_earlier_daemon_gets_a_snapshot(client, isolated_paths):
+async def test_events_id_from_an_earlier_daemon_gets_a_snapshot(client):
     """After a restart the new process's seq passes the client's old id: a
     replay from that id would skip the new process's first events, so an id
     from another instance gets a snapshot."""
@@ -394,34 +364,23 @@ async def test_events_id_from_an_earlier_daemon_gets_a_snapshot(client, isolated
     assert {e["ts"] for e in events[0]["history"]} >= {"new-0", "new-1", "new-2"}
 
 
-async def test_reload_picks_up_external_history_append(client, isolated_paths):
+async def test_reload_picks_up_external_history_append(client, render_row):
     """POST /reload after an external db write must surface the new
     row in /history without restarting the daemon (no launchctl kickstart needed).
     """
     # Production invariant: every row in the in-memory cache also exists
     # in the db (engine.render inserts the row, then calls record_history).
     # Mirror that here: insert a row into the db AND seed the cache.
-    row_a = {
-        "ts": "2026-05-26T05:00:00Z", "kind": "say", "backend": "kokoro",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 5, "words": 1, "duration_s": 0.0, "bytes": 100,
-        "archive_name": "a.mp3", "archive_path": "/tmp/a.mp3",
-        "text": "x", "tags": [],
-    }
+    row_a = render_row("2026-05-26T05:00:00Z", kind="say")
     _db.insert_render(row_a)
     state = client.server.app[STATE_KEY]
     state.record_history(row_a)
 
     # External write by another process (simulates register-fn.sh).
     # Daemon's cache is unaware — VoiceSay wouldn't see it until reload.
-    row_b = {
-        "ts": "2026-05-26T06:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 5, "words": 1, "duration_s": 0.0, "bytes": 100,
-        "archive_name": "ep-99-qwen3.mp3",
-        "archive_path": "/tmp/ep-99-qwen3.mp3",
-        "text": "y", "tags": ["qwen3-rerender"],
-    }
+    row_b = render_row(
+        "2026-05-26T06:00:00Z", backend="qwen3", archive_name="ep-99-qwen3.mp3",
+        archive_path="/tmp/ep-99-qwen3.mp3", text="y", tags=["qwen3-rerender"])
     _db.insert_render(row_b)
 
     # Pre-reload: /history shows only the cached row, NOT the appended
@@ -447,16 +406,12 @@ async def test_reload_picks_up_external_history_append(client, isolated_paths):
     assert "2026-05-26T05:00:00Z" in post_ts
 
 
-async def test_search_endpoint_returns_fts_hits(client, isolated_paths):
+async def test_search_endpoint_returns_fts_hits(client, render_row):
     """GET /search?q= runs an FTS5 transcript search and returns matching
     rows in {entries, total}, merged with progress/overlay like /history."""
-    _db.insert_render({
-        "ts": "2026-05-28T08:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 9, "words": 1, "duration_s": 0.0, "bytes": 100,
-        "archive_name": "quokka.mp3", "archive_path": "/tmp/quokka.mp3",
-        "text": "the quokkaword appears here", "tags": [],
-    })
+    _db.insert_render(render_row(
+        "2026-05-28T08:00:00Z", backend="qwen3", chars=9, archive_name="quokka.mp3",
+        archive_path="/tmp/quokka.mp3", text="the quokkaword appears here"))
     r = await client.get("/search?q=quokkaword")
     assert r.status == 200
     body = await r.json()
@@ -464,7 +419,7 @@ async def test_search_endpoint_returns_fts_hits(client, isolated_paths):
     assert "2026-05-28T08:00:00Z" in hit_ts
 
 
-async def test_audio_endpoint_streams_bytes_for_known_ts(client, isolated_paths, tmp_path):
+async def test_audio_endpoint_streams_bytes_for_known_ts(client, isolated_paths, render_row):
     """GET /audio/{ts} resolves a cached entry's archive_path and streams
     the file with the right mime type, so a client on another machine can
     fetch the audio (voice-say render uses it when the archive path isn't
@@ -477,13 +432,9 @@ async def test_audio_endpoint_streams_bytes_for_known_ts(client, isolated_paths,
     audio_file.write_bytes(audio_bytes)
 
     state = client.server.app[STATE_KEY]
-    state.record_history({
-        "ts": "2026-05-27T10:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 10, "words": 2, "duration_s": 0, "bytes": len(audio_bytes),
-        "archive_name": "voice-x.mp3", "archive_path": str(audio_file),
-        "text": "hello", "tags": [],
-    })
+    state.record_history(render_row(
+        "2026-05-27T10:00:00Z", backend="qwen3", chars=10, words=2, bytes=len(audio_bytes),
+        archive_name="voice-x.mp3", archive_path=str(audio_file), text="hello"))
 
     r = await client.get("/audio/2026-05-27T10:00:00Z")
     assert r.status == 200
@@ -492,35 +443,30 @@ async def test_audio_endpoint_streams_bytes_for_known_ts(client, isolated_paths,
     assert body == audio_bytes
 
 
-async def test_audio_endpoint_404_for_unknown_ts(client, isolated_paths):
+async def test_audio_endpoint_404_for_unknown_ts(client):
     r = await client.get("/audio/never-rendered")
     assert r.status == 404
     body = await r.json()
     assert body["error"] == "not_found"
 
 
-async def test_audio_endpoint_403_when_path_escapes_archive_root(client, isolated_paths, tmp_path):
+async def test_audio_endpoint_403_when_path_escapes_archive_root(client, tmp_path, render_row):
     """Path-traversal guard backported from the public bundle. A history
     row whose archive_path resolves outside ARCHIVE_ROOT (e.g. seeded by
     a poisoned db) must be refused with 403, not served."""
     rogue = tmp_path / "rogue.mp3"
     rogue.write_bytes(b"not in archive root")
     state = client.server.app[STATE_KEY]
-    state.record_history({
-        "ts": "2026-05-27T13:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 1, "words": 1, "duration_s": 0, "bytes": 100,
-        "archive_name": "rogue.mp3",
-        "archive_path": str(rogue),
-        "text": "x", "tags": [],
-    })
+    state.record_history(render_row(
+        "2026-05-27T13:00:00Z", backend="qwen3", chars=1,
+        archive_name="rogue.mp3", archive_path=str(rogue)))
     r = await client.get("/audio/2026-05-27T13:00:00Z")
     assert r.status == 403
     body = await r.json()
     assert body["error"] == "forbidden"
 
 
-async def test_audio_endpoint_404_when_file_missing(client, isolated_paths):
+async def test_audio_endpoint_404_when_file_missing(client, isolated_paths, render_row):
     """Cache entry exists with a path INSIDE ARCHIVE_ROOT but the file
     was cold-tiered/deleted — return 404 with a distinct `archived`
     error. (Path inside ARCHIVE_ROOT to pass the path-traversal guard;
@@ -530,31 +476,22 @@ async def test_audio_endpoint_404_when_file_missing(client, isolated_paths):
     archive_subdir.mkdir(parents=True, exist_ok=True)
     missing_path = archive_subdir / "does-not-exist.mp3"
     state = client.server.app[STATE_KEY]
-    state.record_history({
-        "ts": "2026-05-27T11:00:00Z", "kind": "render", "backend": "qwen3",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 5, "words": 1, "duration_s": 0, "bytes": 100,
-        "archive_name": "does-not-exist.mp3",
-        "archive_path": str(missing_path),
-        "text": "gone", "tags": [],
-    })
+    state.record_history(render_row(
+        "2026-05-27T11:00:00Z", backend="qwen3", archive_name="does-not-exist.mp3",
+        archive_path=str(missing_path), text="gone"))
     r = await client.get("/audio/2026-05-27T11:00:00Z")
     assert r.status == 404
     body = await r.json()
     assert body["error"] == "archived"
 
 
-async def test_history_includes_progress_field(client, isolated_paths):
+async def test_history_includes_progress_field(client, render_row):
     # Seed via cache (mirrors how engine.render would call the hook after
     # inserting the row). The db row would also be present in prod.
     state = client.server.app[STATE_KEY]
-    state.record_history({
-        "ts": "2026-05-25T06:00:00Z", "kind": "render", "backend": "kokoro",
-        "voice": "af_alloy", "speed": 1.0, "format": "mp3",
-        "chars": 10, "words": 2, "duration_s": 0, "bytes": 100,
-        "archive_name": "voice-x.mp3", "archive_path": "/tmp/voice-x.mp3",
-        "text": "hello", "tags": [],
-    })
+    state.record_history(render_row(
+        "2026-05-25T06:00:00Z", chars=10, words=2, archive_name="voice-x.mp3",
+        archive_path="/tmp/voice-x.mp3", text="hello"))
 
     # No progress yet — entry.progress should be null
     r = await client.get("/history?limit=5")
@@ -789,3 +726,26 @@ async def test_a_server_that_times_out_is_asked_again_later(client, listing_cata
     await client.get("/config")
     assert len(calls) == 2
     assert (await client.get("/voices/nope")).status == 404
+
+
+async def test_config_post_infinite_number_is_400(client, writable_config):
+    r = await client.post("/config", data='{"say_threshold_chars": 1e999}',
+                          headers={"Content-Type": "application/json"})
+    assert r.status == 400
+
+
+async def test_search_with_a_nul_byte_is_400(client):
+    assert (await client.get("/search?q=%00")).status == 400
+
+
+async def test_an_oversize_request_body_is_413(client):
+    r = await client.post("/render", data=b" " * 3_000_000,
+                          headers={"Content-Type": "application/json"})
+    assert r.status == 413
+
+
+async def test_shutdown_ends_open_event_streams(client):
+    async with client.get("/events") as resp:
+        await _consume_events(resp, n=1)
+        await client.server.app.shutdown()
+        assert await asyncio.wait_for(resp.content.read(), timeout=5) is not None

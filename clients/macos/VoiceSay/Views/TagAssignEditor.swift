@@ -96,6 +96,22 @@ enum TagAssignCore {
     }
 }
 
+extension CategoryStore {
+    /// Every token by which a typed name could collide with an existing
+    /// category: its id, backing tag, and normalized display name — plus the
+    /// reserved/retired built-in tokens (e.g. "draft"), which CategoryStore
+    /// refuses to create. Including them keeps the "Create category" row from
+    /// offering a name that addCategory would silently reject.
+    var collisionTokens: Set<String> {
+        let live = Set(categories.flatMap { cat -> [String] in
+            var t = [cat.id, TagText.sanitized(cat.name)]
+            if let tag = cat.tag { t.append(tag) }
+            return t
+        })
+        return live.union(Self.builtinReservedTokens)
+    }
+}
+
 // MARK: - View
 
 struct TagAssignEditor: View {
@@ -106,7 +122,6 @@ struct TagAssignEditor: View {
     @Environment(UIRouter.self) var router
 
     let entryID: String?
-    var onClose: (() -> Void)? = nil
 
     @State private var search: String = ""
     // Full staged tag set (regular tags + the active category's backing tag).
@@ -178,26 +193,12 @@ struct TagAssignEditor: View {
         )
     }
 
-    /// Every token by which the typed name could collide with an existing
-    /// category: its id, backing tag, and normalized display name — plus the
-    /// reserved/retired built-in tokens (e.g. "draft"), which CategoryStore
-    /// refuses to create. Including them keeps the "Create category" row from
-    /// offering a name that addCategory would silently reject.
-    private var categoryTokens: Set<String> {
-        let live = Set(categories.categories.flatMap { cat -> [String] in
-            var t = [cat.id, TagText.sanitized(cat.name)]
-            if let tag = cat.tag { t.append(tag) }
-            return t
-        })
-        return live.union(CategoryStore.builtinReservedTokens)
-    }
-
     /// Whether the typed search names a brand-new category the user can create.
     private var canCreateCategory: Bool {
         TagAssignCore.canCreateCategory(
             normalizedQuery: normalizedQuery,
             existingTags: Set(store.tagUniverse.map { $0.0 } + declaredTags.declared),
-            categoryTokens: categoryTokens
+            categoryTokens: categories.collisionTokens
         )
     }
 
@@ -208,7 +209,7 @@ struct TagAssignEditor: View {
         TaxonomyDialog(icon: "tag", title: "Tags & Category",
                        subtitle: entry?.derivedTitle() ?? "",
                        search: $search, searchPrompt: "filter tags, or type a new one to create…",
-                       showsCard: entry != nil, onClose: close) {
+                       showsCard: entry != nil, onClose: router.closeTagDialog) {
             categorySection
             Divider().background(Tokens.border).padding(.vertical, Spacing.xs)
             tagsSection
@@ -355,10 +356,5 @@ struct TagAssignEditor: View {
         store.setEffectiveTags(e, desired: staged)
         // New baseline = just-saved state; Save button goes disabled again.
         baseline = staged
-    }
-
-    private func close() {
-        if let onClose { onClose() }
-        else { router.closeTagDialog() }
     }
 }

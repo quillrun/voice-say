@@ -39,7 +39,7 @@ struct VoiceSayApp: App {
     @State private var backendController = BackendController()
     // Full-screen routing (list / compose / settings / transcript) + the
     // tag dialog. Lets deep views drive window-level overlays without
-    // prop-drilling. Replaces ContentView's local composeOpen/settingsOpen.
+    // prop-drilling.
     @State private var router = UIRouter()
     @State private var keys = PlaybackKeys()
     // Reopen handler: macOS closes the last window but keeps the app
@@ -68,7 +68,7 @@ struct VoiceSayApp: App {
                 // HistoryStore drives the AudioPlayer's AVQueuePlayer
                 // (startStreaming / enqueueChunk / markStreamComplete) for
                 // play-while-render. Set here (not in init) because both are
-                // @StateObject siblings. Idempotent; harmless if re-run on
+                // @State siblings. Idempotent; harmless if re-run on
                 // a fresh window.
                 // Explicit captures: the content closure would otherwise hold
                 // `store` strongly while onFinished asks for it weakly.
@@ -93,11 +93,10 @@ struct VoiceSayApp: App {
                         queue?.noteEpisode(signal)
                     }
                 }
-                // HistoryStore.init() already kicks off load() via
-                // startStreaming(); the SSE snapshot then reconciles.
-                // A second view-side .task here produces a third full
-                // rewrite of `entries` on cold launch (init load + this
-                // task + snapshot) and a visible flicker. Removed.
+                // No view-side load .task here: HistoryStore.init() already
+                // kicks off load() via startStreaming() and the SSE snapshot
+                // reconciles. A third rewrite of `entries` on cold launch
+                // showed as a flicker.
         }
         .windowStyle(.titleBar)
         .windowResizability(.contentSize)
@@ -193,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func spawnWindow() {
         // Standard AppKit "new document" action — SwiftUI's WindowGroup
         // registers as the handler so this produces a fresh window with
-        // all our shared @StateObjects attached.
+        // all our shared @State objects attached.
         NSApp.sendAction(#selector(NSWindow.newWindowForTab(_:)), to: nil, from: nil)
     }
 }

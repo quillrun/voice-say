@@ -178,21 +178,29 @@ class State:
             except asyncio.QueueFull:
                 dead.append(q)
         for q in dead:
-            self.subscribers.discard(q)
-            # Drain the consumer's queue so we can hand them the _DROP
-            # sentinel — they'll wake on the next `q.get()`, see the
-            # sentinel, and `iter_events()` returns. Without this, a
-            # slow consumer hangs forever after draining their buffered
-            # events because put_nowait(_DROP) hits QueueFull silently.
-            while not q.empty():
-                try:
-                    q.get_nowait()
-                except asyncio.QueueEmpty:
-                    break
+            self._drop_subscriber(q)
+
+    def _drop_subscriber(self, q: asyncio.Queue[Any]) -> None:
+        self.subscribers.discard(q)
+        # Drain the consumer's queue so we can hand them the _DROP
+        # sentinel — they'll wake on the next `q.get()`, see the
+        # sentinel, and `iter_events()` returns. Without this, a
+        # slow consumer hangs forever after draining their buffered
+        # events because put_nowait(_DROP) hits QueueFull silently.
+        while not q.empty():
             try:
-                q.put_nowait(self._DROP)
-            except asyncio.QueueFull:
-                pass  # shouldn't happen; queue was just drained
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+        try:
+            q.put_nowait(self._DROP)
+        except asyncio.QueueFull:
+            pass  # shouldn't happen; queue was just drained
+
+    def close_event_streams(self) -> None:
+        """End every open /events stream (daemon shutdown)."""
+        for q in list(self.subscribers):
+            self._drop_subscriber(q)
 
     def snapshot(self) -> dict[str, Any]:
         """Full state dump used when a reconnecting client's Last-Event-Id

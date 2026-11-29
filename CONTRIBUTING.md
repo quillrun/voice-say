@@ -13,7 +13,7 @@ through [SECURITY.md](SECURITY.md), not a public issue.
 The rest of this file is dev notes: how to set up a dev environment, run the tests, and add a
 backend.
 
-voice-say is a local-only text-to-speech system: one Python daemon owns the render pipeline, and
+voice-say is a local text-to-speech system: one Python daemon owns the render pipeline, and
 thin clients (the `voice-say` CLI, with `render` to make audio, and a macOS app) funnel through it.
 Changes should preserve the **single render path**: every render goes through the daemon's engine.
 Keep secrets, machine paths and personal data out of committed files; your own settings go in
@@ -54,7 +54,9 @@ cd daemon
 render contract, the HTTP routes (incl. FTS5 `/search`), the `voice-say` CLI (`render` included) against a mock daemon, overlays, playback progress,
 retention, daemon state, and security (CORS + audio path-traversal + slow-subscriber drop). Backends
 are external HTTP services; tests stub the backend call rather than hitting a live model, so the
-suite runs offline with no model weights present. Run a single module while iterating:
+suite runs offline with no model weights present. The full suite needs `mpv` (`brew install mpv`):
+without it the `voice-say render` tests skip, so a green run covers less than CI. The tests make their own mock fixtures. To try mock mode by hand, a fresh clone has none:
+see [Mock mode](docs/internals/mock-mode.md#fixtures) to generate them. Run a single module while iterating:
 
 ```bash
 .venv/bin/pytest tests/test_engine.py -q

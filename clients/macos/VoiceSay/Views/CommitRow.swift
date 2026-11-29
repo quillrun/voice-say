@@ -39,7 +39,7 @@ struct CommitRow: View {
     /// ordinary list rows — they get no corner tag and the plain border.
     var pinLabel: String? = nil
 
-    private var isActiveInPlayer: Bool { player.activeEntry?.id == entry.id }
+    private var isActiveInPlayer: Bool { player.isActive(entry) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -170,9 +170,6 @@ struct CommitRow: View {
                 refBadge("deleted", color: Tokens.del, fill: Color.clear)
             }
             Spacer(minLength: Spacing.sm)
-            // (The pinned card's transport moved OUT of this cramped header
-            // corner into its own always-visible row beneath the stats — see
-            // `pinnedTransport`, item #1.)
         }
     }
 
@@ -362,13 +359,9 @@ struct CommitRow: View {
         }
     }
 
-    // Star + Edit Tags + the transcript Open button moved into the expanded
-    // PlayerPanel; the collapsed stat line keeps duration · bookmarks.
-
     /// Enhanced duration: <played> / <total> · <n> left while there's progress;
     /// bare total otherwise — played in text colour, the rest dim. "<n> left" is
-    /// the playback countdown (renamed from the ambiguous "Remaining:", which
-    /// read as time-until-render-complete — #8). When the row is expanded the
+    /// the playback countdown. When the row is expanded the
     /// PlayerPanel timeBlock owns the live readout, so the collapsed stat line
     /// shows only the bare total (no duplicate).
     @ViewBuilder
@@ -424,11 +417,7 @@ struct CommitRow: View {
 
     /// Current playback position for this row — live for the active entry,
     /// persisted progress for everyone else. Returns 0 when unknown.
-    private var currentPlayedSeconds: Int {
-        if isActiveInPlayer { return Int(player.currentTime) }
-        if let p = entry.progress { return Int(p.playedS) }
-        return 0
-    }
+    private var currentPlayedSeconds: Int { Int(player.playedSeconds(of: entry)) }
 
     private var rowProgressFraction: Double {
         let total = entry.bestDurationS()
@@ -621,7 +610,7 @@ struct InlineTagStrip: View {
     var body: some View {
         Group {
             if expanded {
-                FlowLayout(spacing: chipSpacing, lineSpacing: chipSpacing) {
+                FlowLayout(spacing: chipSpacing) {
                     ForEach(tags, id: \.self) { tagChip($0) }
                     toggleChip(label: nil, icon: "chevron.up") { expanded = false }
                 }

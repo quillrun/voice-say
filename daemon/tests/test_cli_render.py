@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(shutil.which("mpv") is None, reason="voice-say r
 
 
 @pytest.fixture
-async def daemon(tmp_path):
+async def daemon(tmp_path, serve):
     state: dict = {"calls": [], "status": 200}
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"ID3")
@@ -25,6 +25,8 @@ async def daemon(tmp_path):
     async def render(req: web.Request) -> web.Response:
         body = await req.json()
         state["calls"].append((req.path, body))
+        if state.get("cancelled"):
+            return web.json_response({"cancelled": True, "episode_id": "E1"})
         if state["status"] != 200:
             return web.json_response({"error": "tts", "message": "backend died",
                                       "saved_ts": "T-draft", "partial": True},
@@ -68,13 +70,8 @@ async def daemon(tmp_path):
     app.router.add_post("/render_longform", render)
     app.router.add_get("/tags", tags)
     app.router.add_get("/config", config)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    state["url"] = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    state["url"] = f"http://127.0.0.1:{await serve(app)}"
     yield state
-    await runner.cleanup()
 
 
 async def _render(daemon, tmp_path, *args, cwd=None,
@@ -171,6 +168,13 @@ async def test_failed_render_names_the_kept_draft(daemon, tmp_path):
     assert "kept: draft T-draft" in err
 
 
+async def test_cancelled_render_is_exit_3_with_a_plain_message(daemon, tmp_path):
+    daemon["cancelled"] = True
+    rc, out, err = await _render(daemon, tmp_path, "hello")
+    assert rc == 3 and out == ""
+    assert "cancelled" in err and "Traceback" not in err
+
+
 async def test_title_from_markdown_heading(daemon, tmp_path):
     md = tmp_path / "ep.md"
     md.write_text("# Attention from Scratch\n\nBody.\n")
@@ -218,11 +222,6 @@ async def test_text_over_the_say_threshold_needs_a_title(daemon, tmp_path):
 async def test_threshold_comes_from_the_daemon(daemon, tmp_path):
     daemon["threshold"] = 1000
     rc, _, err = await _render(daemon, tmp_path, LONG)
-    assert rc == 0, err
-
-
-async def test_short_text_needs_no_title(daemon, tmp_path):
-    rc, _, err = await _render(daemon, tmp_path, "hello")
     assert rc == 0, err
 
 
@@ -395,3 +394,32 @@ async def test_fast_playing_backgrounds_after_the_backend_answers(daemon, tmp_pa
             break
         await asyncio.sleep(0.1)
     assert got.stat().st_size == 9600
+
+
+async def test_text_after_double_dash_is_text_even_when_it_starts_with_dashes(daemon, tmp_path):
+    rc, _, err = await _render(daemon, tmp_path, "--title=T", "--", "--not-a-flag", "--title=x")
+    assert rc == 0, err
+    body = daemon["calls"][0][1]
+    assert body["text"].strip() == "--not-a-flag --title=x"
+    assert body["title"] == "T"
+
+
+async def test_unknown_flag_error_names_the_double_dash_way_out(daemon, tmp_path):
+    rc, _, err = await _render(daemon, tmp_path, "--bogus")
+    assert rc == 4 and "put -- before" in err
+
+
+async def test_non_ascii_text_survives_a_non_utf8_locale(daemon, tmp_path):
+    rc, _, err = await _render(daemon, tmp_path, "Grüße 日本", LC_ALL="de_DE.ISO8859-1")
+    assert rc == 0, err
+    assert daemon["calls"][0][1]["text"].strip() == "Grüße 日本"
+
+
+async def test_toggle_and_seek_name_the_missing_socat_while_playback_exists(tmp_path):
+    (tmp_path / "voice-last.pid").write_text("1")
+    for args in (("toggle",), ("seek", "5")):
+        rc, _, err = await _ctl(*args, tmpdir=str(tmp_path), path="/usr/bin:/bin")
+        assert rc == 1 and "socat not installed" in err
+    (tmp_path / "voice-last.pid").unlink()
+    rc, _, err = await _ctl("toggle", tmpdir=str(tmp_path), path="/usr/bin:/bin")
+    assert rc == 1 and "no playback" in err

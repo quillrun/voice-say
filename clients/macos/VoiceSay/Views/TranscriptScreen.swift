@@ -6,7 +6,6 @@
 // time, then a LIVE-READ seekable player, a bookmarks list with inline add,
 // inline tags under the title, then the transcript body); a live render stacks
 // the StreamingRenderControls bar + render legend over the 3-state transcript.
-// Replaces the inline collapsible transcript in PlayerPanel.
 //
 // Reads transcript text from the already-inline `VoiceEntry.text` — no file
 // or daemon reads of its own.
@@ -32,7 +31,7 @@ struct TranscriptScreen: View {
     /// drifted to by the time you finish typing the note.
     @State private var bookmarkFraction: Double = 0
     @State private var bookmarksDialogOpen = false
-    // Inline title editor (moved here from the now-removed inline PlayerPanel).
+    // Inline title editor.
     @State private var editingTitle = false
     @State private var titleText = ""
     @FocusState private var titleFocused: Bool
@@ -137,10 +136,6 @@ struct TranscriptScreen: View {
             case .stream, .queued: return VoiceEntry.readSeconds(words: wordsValue)
             }
         }
-        var showsFinishedBlocks: Bool {
-            if case .entry = self { return true }
-            return false
-        }
     }
 
     private var mode: ReaderMode? {
@@ -224,12 +219,12 @@ struct TranscriptScreen: View {
                             player(m)
                                 .padding(.horizontal, Spacing.xl).padding(.vertical, Spacing.md)
                             Divider().background(Tokens.border)
-                            if m.showsFinishedBlocks {
-                                bookmarksSection(m)
+                            if case let .entry(e) = m {
+                                bookmarksSectionEntry(e)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, Spacing.xl).padding(.vertical, Spacing.md)
                                 Divider().background(Tokens.border)
-                                inlineTagManager(m)
+                                inlineTagManagerEntry(e)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, Spacing.xl).padding(.vertical, Spacing.md)
                                 Divider().background(Tokens.border)
@@ -275,7 +270,7 @@ struct TranscriptScreen: View {
                                                   activeId: unifiedActiveId(segs))
         return VStack(spacing: Spacing.sm) {
             // (a) Go-to-top — visible only when scrolled away from top.
-            if Self.goToTopVisible(atTop: atTop) {
+            if !atTop {
                 Button {
                     withAnimation(Motion.standard) {
                         proxy.scrollTo(Self.topAnchorID, anchor: .top)
@@ -321,7 +316,7 @@ struct TranscriptScreen: View {
             // (c) Live-read follow toggle — hidden during streaming reads
             // (the streaming mode already drives auto-scroll unconditionally;
             // the toggle is for finished-entry playback).
-            if Self.followToggleVisible(isStreaming: streaming != nil) {
+            if streaming == nil {
                 Button {
                     liveReadFollow.toggle()
                     UserDefaults.standard.set(liveReadFollow, forKey: DefaultsKeys.liveReadFollow)
@@ -353,15 +348,6 @@ struct TranscriptScreen: View {
     }
 
     // MARK: - Pure widget-visibility rules (nonisolated static — testable)
-
-    /// True when the go-to-top button should be visible.
-    /// Hidden when already at the top — nothing to return to.
-    nonisolated static func goToTopVisible(atTop: Bool) -> Bool { !atTop }
-
-    /// True when the live-read follow toggle should be visible.
-    /// Hidden during streaming reads (the streaming reader doesn't use a
-    /// follow toggle — auto-scroll is unconditional while a render streams in).
-    nonisolated static func followToggleVisible(isStreaming: Bool) -> Bool { !isStreaming }
 
     /// True when the jump-to-playhead button should show: a live read position
     /// exists (activeId >= 0) and we're not in a streaming read (streaming
@@ -433,17 +419,7 @@ struct TranscriptScreen: View {
     }
 
     private var backButton: some View {
-        Button(action: { router.closeToList() }) {
-            HStack(spacing: Spacing.xs) {
-                Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                Text("Back").font(.system(size: 12, weight: .semibold, design: .monospaced))
-            }
-            .foregroundStyle(Tokens.accent)
-            .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.sm)
-            .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(Tokens.accent.opacity(0.45)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).keyboardShortcut(router.shortcutsOpen ? nil : .cancelAction).help("Back (Esc)")
+        BackButton(action: { router.closeToList() }, escapeDisabled: router.shortcutsOpen)
     }
 
     private func copyButton(_ e: VoiceEntry) -> some View {
@@ -578,8 +554,7 @@ struct TranscriptScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Reader title with inline edit (pencil → field → Save), replacing the
-    /// title editor that lived in the removed inline PlayerPanel.
+    /// Reader title with inline edit (pencil → field → Save).
     @ViewBuilder
     private func titleRow(_ e: VoiceEntry) -> some View {
         if editingTitle {
@@ -720,16 +695,12 @@ struct TranscriptScreen: View {
 
     /// Inline tags + "Tags & Category" trigger under the title — the
     /// reading-column equivalent of PlayerPanel.tagManager. The button opens
-    /// the shared TagPicker via router.tagDialogEntryID (same wiring as
+    /// the tag dialog via router.tagDialogEntryID (same wiring as
     /// the expanded card, PlayerPanel.editTagsPill); the applied pills below
     /// reuse PlayerPanel's chip recipe (client tags tap-to-filter + removable,
     /// server tags muted/read-only). Pills WRAP here (wide column, legibility
     /// over truncation) rather than single-line-clipping like the card.
-    /// Finished-only (a live render has no tags); stream arm yields nothing.
-    @ViewBuilder private func inlineTagManager(_ mode: ReaderMode) -> some View {
-        if case let .entry(e) = mode { inlineTagManagerEntry(e) }
-    }
-
+    /// Finished-only (a live render has no tags).
     @ViewBuilder
     private func inlineTagManagerEntry(_ e: VoiceEntry) -> some View {
         let tags = store.tagsFor(e)
@@ -864,8 +835,8 @@ struct TranscriptScreen: View {
         return attr
     }
 
-    // Analytics + the LIVE-READ player now stack full-width in the body
-    // (statBar above, livePlayer below); the old side-by-side topBar is gone.
+    // Analytics + the LIVE-READ player stack full-width in the body
+    // (statBar above, livePlayer below).
     private func statBar(_ mode: ReaderMode) -> some View {
         // Float left with one constant gap + a trailing Spacer — matches the
         // main screen's HeaderView stat strip. Plain content-hugging cells, no
@@ -897,9 +868,6 @@ struct TranscriptScreen: View {
         }
         .fixedSize(horizontal: true, vertical: false)
     }
-
-    // (leftSidebar removed — bookmarks are now full-width under the player; the
-    // details screen has no sidebar. Tags live inline under the title.)
 
     private func livePlayer(_ e: VoiceEntry) -> some View {
         let frac = progressFraction(e)
@@ -967,8 +935,6 @@ struct TranscriptScreen: View {
         .padding(.vertical, Spacing.sm)
     }
 
-    // Stats now render as a horizontal bar at the top (statBar/barTile).
-
     private func readTimeValue(_ readSeconds: Double) -> String {
         let m = readSeconds / 60.0
         return m < 1 ? "<1" : "\(Int(m.rounded()))"
@@ -983,13 +949,7 @@ struct TranscriptScreen: View {
         return (fmtDuration(Int(s.rounded())), nil)
     }
 
-    /// Finished-only: a live render has no bookmarks. The stream arm yields
-    /// nothing, so "absent block" needs no parallel branch (it's only ever called
-    /// under `mode.showsFinishedBlocks`, so the empty stream arm is dead-but-safe).
-    @ViewBuilder private func bookmarksSection(_ mode: ReaderMode) -> some View {
-        if case let .entry(e) = mode { bookmarksSectionEntry(e) }
-    }
-
+    /// Finished-only: a live render has no bookmarks.
     @ViewBuilder
     // MARK: - Bookmarks section
 
@@ -1088,8 +1048,7 @@ struct TranscriptScreen: View {
         .bookmarkComposerChrome()
     }
 
-    // Playback accessors → shared AudioPlayer helpers (same math the inline
-    // PlayerPanel uses; was duplicated here).
+    // Playback accessors → shared AudioPlayer helpers.
     private func isActive(_ e: VoiceEntry) -> Bool { player.isActive(e) }
     private func isPlaying(_ e: VoiceEntry) -> Bool { isActive(e) && player.isPlaying }
     private func currentSeconds(_ e: VoiceEntry) -> TimeInterval { player.playedSeconds(of: e) }
@@ -1161,7 +1120,7 @@ private struct FlowTags<Tag: Hashable, Content: View>: View {
     var spacing: CGFloat = Spacing.sm
 
     var body: some View {
-        FlowLayout(spacing: spacing, lineSpacing: spacing) {
+        FlowLayout(spacing: spacing) {
             ForEach(tags, id: \.self) { content($0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -62,15 +62,27 @@ def test_available_follows_the_config(monkeypatch):
 # ----------------------------------------------------------------- engine --
 
 @pytest.fixture
-def backend(monkeypatch):
-    fake = engine.Backend(
-        id="test-align", label="TestAlign", port=1,
-        default_voice="af_alloy", voices=("af_alloy",),
-        supports_speed=False, supports_emotion_tags=True,
-        accent="#888888", timeout_s=60.0, output_format="wav",
-    )
+def backend(monkeypatch, make_backend):
+    fake = make_backend("test-align")
     monkeypatch.setattr(engine, "BACKENDS", {"test-align": fake})
     return fake
+
+
+@pytest.fixture
+def stub_tts(monkeypatch):
+    """`stub_tts(duration_s)`: renders post a fake WAV and probe as `duration_s` long."""
+    async def fake_tts_post(text, backend, voice, speed, client, **_kw):
+        return b"RIFFwav" + text.encode()
+
+    monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
+    return lambda duration_s: monkeypatch.setattr(
+        engine._sinks, "probe_duration_s", lambda p, fmt="mp3": duration_s)
+
+
+async def _render_and_align() -> dict:
+    entry = await engine.render(TEXT, backend_id="test-align")
+    await asyncio.gather(*engine._align_jobs)
+    return entry
 
 
 class _FakeAligner:
@@ -89,24 +101,14 @@ class _FakeAligner:
         return align.points(text, words, base_s=base_s, base_char=base_char)
 
 
-def test_single_render_is_aligned_after_it_lands(isolated_paths, backend, monkeypatch):
+def test_single_render_is_aligned_after_it_lands(isolated_paths, backend, stub_tts, monkeypatch):
     fake = _FakeAligner()
     announced: list[dict] = []
     monkeypatch.setattr(engine, "aligner", fake)
     monkeypatch.setattr(engine, "on_history_appended", announced.append)
+    stub_tts(20.0)
 
-    async def fake_tts_post(text, backend, voice, speed, client, **_kw):
-        return b"RIFFwav" + text.encode()
-
-    monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 20.0)
-
-    async def run():
-        entry = await engine.render(TEXT, backend_id="test-align")
-        await asyncio.gather(*engine._align_jobs)
-        return entry
-
-    entry = asyncio.run(run())
+    entry = asyncio.run(_render_and_align())
     row = _db.get_render(entry["ts"])
     seam = row["seam_map"]
     assert seam[0] == [0.0, 0] and seam[-1] == [20.0, len(TEXT)]
@@ -116,33 +118,18 @@ def test_single_render_is_aligned_after_it_lands(isolated_paths, backend, monkey
     assert announced[-1]["seam_map"] == seam
 
 
-def test_failed_alignment_leaves_the_row_alone(isolated_paths, backend, monkeypatch):
+def test_failed_alignment_leaves_the_row_alone(isolated_paths, backend, stub_tts, monkeypatch):
     monkeypatch.setattr(engine, "aligner", _FakeAligner(fail=True))
+    stub_tts(20.0)
 
-    async def fake_tts_post(text, backend, voice, speed, client, **_kw):
-        return b"RIFFwav" + text.encode()
-
-    monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 20.0)
-
-    async def run():
-        entry = await engine.render(TEXT, backend_id="test-align")
-        await asyncio.gather(*engine._align_jobs)
-        return entry
-
-    entry = asyncio.run(run())
+    entry = asyncio.run(_render_and_align())
     assert _db.get_render(entry["ts"])["seam_map"] is None
 
 
-def test_short_render_is_not_aligned(isolated_paths, backend, monkeypatch):
+def test_short_render_is_not_aligned(isolated_paths, backend, stub_tts, monkeypatch):
     fake = _FakeAligner()
     monkeypatch.setattr(engine, "aligner", fake)
-
-    async def fake_tts_post(text, backend, voice, speed, client, **_kw):
-        return b"RIFFwav" + text.encode()
-
-    monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 3.0)
+    stub_tts(3.0)
     asyncio.run(engine.render(TEXT, backend_id="test-align"))
     assert fake.calls == [] and not engine._align_jobs
 
@@ -181,21 +168,15 @@ def test_stream_render_is_aligned_once_finished(backend, monkeypatch, tmp_path):
     assert scheduled == [entry["ts"]]
 
 
-def test_alignment_waits_for_renders_to_finish(isolated_paths, backend, monkeypatch):
+def test_alignment_waits_for_renders_to_finish(isolated_paths, backend, stub_tts, monkeypatch):
     fake = _FakeAligner()
     monkeypatch.setattr(engine, "aligner", fake)
-
-    async def fake_tts_post(text, backend, voice, speed, client, **_kw):
-        return b"RIFFwav" + text.encode()
-
-    monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 20.0)
+    stub_tts(20.0)
     real_idle = engine._GATE.idle
     monkeypatch.setattr(engine._GATE, "idle", lambda: real_idle(poll_s=0.01))
 
     async def run():
-        entry = await engine.render(TEXT, backend_id="test-align")
-        await asyncio.gather(*engine._align_jobs)       # the row's own alignment
+        entry = await _render_and_align()               # the row's own alignment
         fake.calls.clear()
         async with engine._GATE.episode():              # a render in progress
             job = asyncio.ensure_future(engine.align_entry(entry["ts"]))

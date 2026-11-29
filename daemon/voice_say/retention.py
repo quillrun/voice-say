@@ -1,15 +1,14 @@
 """Retention policy — periodic housekeeping for the voice archive.
 
-One job:
-
-1. **Cold-tier audio.** Move completed audio that hasn't been played in
-   N days from voice-archive/YYYY/MM/ to voice-archive/.cold/YYYY/MM/.
-   Starred and bookmarked entries are never moved. GET /audio/{ts} still
-   serves a moved file (it looks in .cold/ when the recorded path is gone).
-   Default N = 180 days. `--cold-days 0` disables the job; `--purge`
-   deletes cold audio outright instead of moving it. Either way the
-   renders row (SQLite) stays intact — the macOS app surfaces the entry
-   as "audio archived" via resolvedAudioURL() returning nil.
+**Cold-tier audio.** Move completed audio that hasn't been played in
+N days from voice-archive/YYYY/MM/ to voice-archive/.cold/YYYY/MM/.
+Starred and bookmarked entries are never moved. GET /audio/{ts} still
+serves a moved file (it looks in .cold/ when the recorded path is gone).
+Default N = 180 days. `--cold-days 0` disables the job. `--purge`
+deletes old audio outright instead of moving it, audio already in
+.cold/ included. A row whose file lies outside the archive is skipped.
+Either way the renders row (SQLite) stays intact — the macOS app surfaces
+the entry as "audio archived" via resolvedAudioURL() returning nil.
 
 Run standalone:
     .venv/bin/python -m voice_say.retention                  # default
@@ -30,9 +29,9 @@ import shutil
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from . import _db
+from . import _sinks
 from . import engine
 from . import progress
 
@@ -73,6 +72,7 @@ def _cold_tier_audio(*, cold_days: int, dry_run: bool, purge: bool) -> tuple[int
     prog = progress.read_all()
     ovs = _db.read_overlays_all()
     cutoff = datetime.now(timezone.utc) - timedelta(days=cold_days)
+    archive_root = engine.ARCHIVE_ROOT.resolve()
 
     moved = 0
     purged = 0
@@ -84,9 +84,15 @@ def _cold_tier_audio(*, cold_days: int, dry_run: bool, purge: bool) -> tuple[int
         archive_path_s = row.get("archive_path")
         if not archive_path_s:
             continue
-        audio = Path(archive_path_s)
-        # Already cold (or trashed) → nothing to do.
-        if not audio.exists() or COLD_TIER_SUBDIR in audio.parts:
+        audio = _sinks.locate_audio(archive_path_s)
+        if audio is None:
+            continue
+        audio = audio.resolve()
+        if not audio.is_relative_to(archive_root):
+            log.warning("skipped: %s lies outside the archive", audio)
+            continue
+        # Already cold: a move has nothing left to do, a purge still deletes it.
+        if COLD_TIER_SUBDIR in audio.relative_to(archive_root).parts and not purge:
             continue
 
         # Starred or bookmarked entries are kept for re-listening, and a
@@ -123,16 +129,13 @@ def _cold_tier_audio(*, cold_days: int, dry_run: bool, purge: bool) -> tuple[int
                 log.warning("purge failed for %s: %s", audio.name, exc)
         else:
             try:
-                # relative_to raises ValueError for a row whose archive_path
-                # lives outside ARCHIVE_ROOT (a moved or imported library); catch it
-                # so one bad row can't abort the whole retention run.
-                rel = audio.parent.relative_to(engine.ARCHIVE_ROOT)
+                rel = audio.parent.relative_to(archive_root)
                 cold_dir = engine.ARCHIVE_ROOT / COLD_TIER_SUBDIR / rel
                 cold_dir.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(audio), str(cold_dir / audio.name))
                 moved += 1
                 log.info("cold-tiered: %s -> %s", audio.name, cold_dir)
-            except (OSError, ValueError) as exc:
+            except OSError as exc:
                 log.warning("cold-tier failed for %s: %s", audio.name, exc)
     return (candidates, moved, purged)
 

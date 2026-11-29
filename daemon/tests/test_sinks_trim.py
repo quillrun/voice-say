@@ -22,22 +22,9 @@ _FFMPEG = shutil.which("ffmpeg")
 pytestmark = pytest.mark.skipif(_FFMPEG is None, reason="ffmpeg not installed")
 
 
-def _make_padded_tone(path: Path) -> None:
-    """~0.5 s silence + 1.0 s 220 Hz tone + ~0.5 s silence, 24 kHz mono s16le —
-    the chunk format the backends emit. adelay/apad pad with true
-    zeros so silenceremove detects the lead/trail silence cleanly."""
-    subprocess.run(
-        [_FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-         "-f", "lavfi", "-i", "sine=frequency=220:duration=1.0:sample_rate=24000",
-         "-af", "adelay=500,apad=pad_dur=0.5",
-         "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(path)],
-        capture_output=True, text=True, timeout=60, check=True,
-    )
-
-
 def test_trim_chunk_silence_is_idempotent(tmp_path: Path):
     wav = tmp_path / "chunk.wav"
-    _make_padded_tone(wav)
+    _make_padded_tone_trail(wav, 0.5)
     raw = _sinks.probe_duration_s(wav, "wav")
 
     _sinks.trim_chunk_silence_inplace(wav)

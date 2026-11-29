@@ -148,7 +148,8 @@ daemon.
 
 Before concatenation each chunk's leading and trailing silence is trimmed to a
 uniform ~210 ms sentence pause, so the gapless join doesn't stack each chunk's
-raw tail into a dead-air seam — **except the final chunk, which keeps its
+raw tail into a dead-air seam. In the archived file each seam is then padded with
+room tone up to 0.53 s, the length of a paragraph break in the voice — **except the final chunk, which keeps its
 natural tail** (no trailing trim). The last chunk has no following seam, so
 trimming its trailing silence would clip the last word's soft decay (a quiet
 final consonant/vowel below the silence threshold) — the "last word cut
@@ -196,6 +197,20 @@ _routes_history.py GET /history, GET /search (FTS5 over transcripts),
                    GET /audio/{ts} (path-traversal guarded), POST /reload,
                    POST /align/{ts}
 
+_hostguard.py      loopback guard: refuses non-loopback Host headers and
+                   cross-site writes
+_episode_registry.py  in-memory handles on in-flight streaming episodes,
+                   used by cancel and finalize
+align.py           read-along alignment: measures word timings and builds
+                   the `seam_map` points
+config.py          layered settings (env > config.local.toml >
+                   config.example.toml) and the backend catalog
+overlays.py        overlay row shape, tag suppression and the on-write hook
+progress.py        playback-progress row shape and the on-write hook
+retention.py       optional monthly job: cold-tier or purge old audio
+tags.py            tag spelling shared by the daemon and the library CLI
+cli.py             the `voice-say` library CLI (urllib only)
+
 _validators.py     request-shape helpers (JSON parse, error envelope,
                    stage->status map, typed list/bool/number coercion)
 _sinks.py          filesystem sink: archive_write, build_entry, stem(),
@@ -239,8 +254,8 @@ archive.
 
 Every table write goes through `_db.py` inside the daemon process:
 
-- **renders** — `_db.insert_render()`: append-only, never
-  UPDATE/DELETE. Called by `engine.render()` and `engine.render_longform()`
+- **renders** — `_db.insert_render()`: append-only. Only `seam_map` is later
+  rewritten, by `_db.set_seam_map()` after alignment, and nothing is deleted. Called by `engine.render()` and `engine.render_longform()`
   after a successful TTS + archive write. This is the only path that creates a
   renders row.
 - **progress** — `_db.upsert_progress()`: latest-wins UPSERT,
@@ -252,7 +267,9 @@ Every table write goes through `_db.py` inside the daemon process:
 No client process opens `voice.db` directly. The macOS app asks for Desktop or
 Documents folder access only to play audio files from an archive kept there; it
 has no SQLite code, and every read goes through `/history` and the `/events`
-SSE stream.
+SSE stream. The one exception is the optional retention job, which opens
+`voice.db` itself, reads history, progress and overlays, and moves or deletes
+audio files. It writes no rows.
 
 ### The macOS app is an HTTP + SSE client that POSTs overlays
 

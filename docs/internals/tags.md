@@ -26,7 +26,7 @@ So `"Daily Notes"`, `"daily_notes"`, and `"daily-notes"` all collapse to the sin
 
 ## `GET /tags`
 
-`GET /tags` returns the distinct normalized tags **currently in use** across render history (overlay edits take precedence over the original render tags for an entry):
+`GET /tags` returns the distinct normalized tags **currently in use** across render history (for each entry: render tags plus overlay tags, minus the overlay's `removed_tags`):
 
 ```json
 { "tags": ["briefing", "draft", "daily-notes"] }
@@ -65,5 +65,5 @@ Three tags are applied automatically by the system rather than supplied by a use
 
 - **Render request** (`tags: [...]`) — validated (and normalized) at `/render`.
 - **`renders` table** (`tags: [...]`) in the `voice.db` SQLite store — the user-supplied tags only (see [data-model.md](data-model.md)).
-- **Overlay** (`tags: [...]`) — the effective, editable tag set; an overlay with `tags: []` means the user cleared them.
-- **`GET /tags`** — the distinct normalized tags currently in use across history (overlay edits take precedence over the original render tags).
+- **Overlay** (`tags: [...]`) — tags the user added after the render. The effective set for an entry is render tags plus overlay tags, minus `removed_tags`. `tags: []` drops only the overlay's own tags. Render-time tags are hidden through `removed_tags` (`voice-say set --clear-tags` fills it with all of them).
+- **`GET /tags`** — the distinct normalized tags currently in use across history, by the same rule: render tags plus overlay tags, minus `removed_tags`. Soft-deleted entries are skipped.

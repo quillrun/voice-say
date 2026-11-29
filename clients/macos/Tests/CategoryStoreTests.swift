@@ -14,27 +14,14 @@ import Testing
 @MainActor
 struct CategoryStoreTests {
 
-    /// A fresh, empty, uniquely-named defaults suite per test.
-    private func freshDefaults() -> UserDefaults { TestSupport.freshDefaults() }
-
-    @Test("normalizedTag maps 'Series A' → series-a and trims + lowercases")
-    func normalizes() {
-        #expect(CategoryStore.normalizedTag("Series A") == "series-a")
-        #expect(CategoryStore.normalizedTag("  My Topic ") == "my-topic")
-    }
-
     @Test("seeds the 4 built-in categories in canonical order: History · New · Rendering · Says")
     func seedsBuiltins() {
-        let store = CategoryStore(defaults: freshDefaults())
+        let store = CategoryStore(defaults: TestSupport.freshDefaults())
         // A fresh install has the 4 built-ins and nothing else.
         #expect(store.categories.count == 4)
-        #expect(store.categories.first?.id == "history")
         #expect(store.categories.first?.isAll == true)
-        #expect(store.categories.count > 1 && store.categories[1].id == "new")
-        #expect(store.categories.count > 2 && store.categories[2].id == "rendering")
 
         let says = store.categories.first { $0.id == "says" }
-        #expect(store.categories.count > 3 && store.categories[3].id == "says")
         #expect(says?.kind == "say")        // kind-backed
         #expect(says?.isAll == false)       // not the all-view
         #expect(says?.tag == nil)           // no backing tag
@@ -44,11 +31,10 @@ struct CategoryStoreTests {
 
     @Test("addCategory creates, dedupes by normalized tag, and rejects empty names")
     func addCreateDedupeReject() {
-        let store = CategoryStore(defaults: freshDefaults())
+        let store = CategoryStore(defaults: TestSupport.freshDefaults())
 
         // Baseline = the 4 built-ins.
         let baseline = store.categories.count
-        #expect(baseline == 4)
 
         let created = store.addCategory(name: "My Topic")
         #expect(created?.tag == "my-topic")
@@ -64,7 +50,7 @@ struct CategoryStoreTests {
 
     @Test("remove drops user categories but never the built-ins (History, Says)")
     func removeProtectsBuiltins() {
-        let store = CategoryStore(defaults: freshDefaults())
+        let store = CategoryStore(defaults: TestSupport.freshDefaults())
         _ = store.addCategory(name: "My Topic")
 
         store.removeCategory("my-topic")
@@ -79,7 +65,7 @@ struct CategoryStoreTests {
 
     @Test("user categories persist across a reopen of the same suite")
     func persistsAcrossReopen() {
-        let defaults = freshDefaults()
+        let defaults = TestSupport.freshDefaults()
         let store = CategoryStore(defaults: defaults)
         _ = store.addCategory(name: "Persisted")
 

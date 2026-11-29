@@ -23,8 +23,7 @@ struct PlayerPanel: View {
     @State private var confirmingDelete: Bool = false
     // Drives the reused per-entry bookmarks dialog (RowBookmarksPopover) — the
     // SAME dialog component the sidebar Library "Bookmarks" row opens, scoped to
-    // this entry. Replaces having a third hand-rolled inline list as the source
-    // of truth; the inline list below is now just a preview.
+    // this entry.
     @State private var bookmarksDialogOpen: Bool = false
 
     var body: some View {
@@ -185,7 +184,6 @@ struct PlayerPanel: View {
                 return bookmarkHelp(Bookmark(id: bm.id, position: map.audioPos(bm.position), note: bm.note),
                                     totalSeconds: displayDuration)
             },
-            showBuffering: false,
             isPlaying: isThisPlaying,
             onSeek: { f in
                 player.playAndSeek(entry, toFraction: map.seekTarget(f))
@@ -193,8 +191,7 @@ struct PlayerPanel: View {
         )
     }
 
-    // Elapsed / total · "<n> left" playback countdown — shared TimeReadout
-    // ("<n> left" renamed from the ambiguous "Remaining:" — #8).
+    // Elapsed / total · "<n> left" playback countdown — shared TimeReadout.
     private var timeBlock: some View {
         TimeReadout(current: Int(currentSeconds), total: displayDuration, showRemaining: true)
     }
@@ -227,23 +224,10 @@ struct PlayerPanel: View {
             }
             .disabled(addingBookmark || store.deletedKeys.contains(store.tagKey(for: entry)))
 
-            // Star is now a single inline toggle on the card stat line
-            // (alongside Edit Tags), not duplicated here.
-
             if let url = entry.resolvedAudioURL() {
-                Button(action: {
+                ctrlButton("folder", "Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
-                }) {
-                    HStack(spacing: Spacing.sm) {
-                        Image(systemName: "folder")
-                        Text("Show in Finder")
-                    }
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xs)
-                    .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(Tokens.borderStrong))
-                    .foregroundStyle(Tokens.muted)
                 }
-                .buttonStyle(.plain)
             }
 
             if store.deletedKeys.contains(store.tagKey(for: entry)) {
@@ -441,7 +425,7 @@ struct PlayerPanel: View {
         let shown = Array(allTags.prefix(maxShown))
         let extra = allTags.count - shown.count
         return HStack(spacing: Spacing.sm) {
-            ForEach(shown, id: \.self) { t in appliedTagChip(t) }
+            ForEach(shown, id: \.self) { t in AppliedTagChip(entry: entry, tag: t) }
             if extra > 0 {
                 Text("+\(extra)")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -454,8 +438,8 @@ struct PlayerPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "Read transcript" — prominent bottom-right CTA for the expanded card
-    ///. Full-width within its trailing HStack, taller padding and
+    /// "Read transcript" — prominent bottom-right CTA for the expanded card.
+    /// Full-width within its trailing HStack, taller padding and
     /// larger text so it reads as a card-level action rather than a utility
     /// link. Filled Tokens.accent with a Radius.md corner to match the card's
     /// own rounding family; shadow anchors it visually above the card floor.
@@ -508,13 +492,4 @@ struct PlayerPanel: View {
     private var editTagsPill: some View {
         TagsAndCategoryButton(action: { router.openTagDialog(for: entry.id) }, tone: Tokens.borderStrong)
     }
-
-    private func appliedTagChip(_ t: String) -> some View {
-        AppliedTagChip(entry: entry, tag: t)   // shared with the transcript reader
-    }
-
-    // The inline collapsible transcript was removed — the full transcript
-    // now opens in the dedicated full-screen TranscriptScreen reader, reached
-    // from the always-visible "View transcript" button on the card stat line.
-
 }

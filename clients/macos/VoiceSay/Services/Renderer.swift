@@ -32,18 +32,10 @@ final class Renderer: RenderRunning {
         }
         // All fresh renders go through /render_longform: it's the only route the
         // daemon broadcasts the episode_* SSE on (the streaming UI + cancel /
-        // save-stop hang off it), and the client always streams. The plain
-        // /render route had no live caller and was removed.
-        let resp = try await DaemonClient.shared.renderLongform(
+        // save-stop hang off it), and the client always streams.
+        return try await Self.archiveName(from: DaemonClient.shared.renderLongform(
             text: clean, backend: backend.id, voice: voice,
-            speed: backend.supportsSpeed ? speed : 1.0, tags: tags, overlay: overlay)
-        if resp.cancelled == true {
-            throw DaemonError.cancelled(episodeID: resp.episodeID ?? "")
-        }
-        guard let name = resp.archiveName else {
-            throw DaemonError.pipelineFailed(stage: "decode", message: "missing archive_name")
-        }
-        return name
+            speed: backend.supportsSpeed ? speed : 1.0, tags: tags, overlay: overlay))
     }
 
     /// Continue a save-and-stop draft (POST /episode/resume). Like `render`,
@@ -52,7 +44,10 @@ final class Renderer: RenderRunning {
     /// through here lets RenderQueue serialize it with any in-flight render so
     /// two renders never run at once (which would clobber `streamingEpisode`).
     func resume(fromTS ts: String) async throws -> String {
-        let resp = try await DaemonClient.shared.resumeEpisode(fromTS: ts)
+        try await Self.archiveName(from: DaemonClient.shared.resumeEpisode(fromTS: ts))
+    }
+
+    private static func archiveName(from resp: RenderResponse) throws -> String {
         if resp.cancelled == true {
             throw DaemonError.cancelled(episodeID: resp.episodeID ?? "")
         }

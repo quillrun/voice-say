@@ -19,6 +19,7 @@
 #   --json: stdout is one object {id, path, out, title, duration_s, backend,
 #   voice, kind, playing}, the other lines go to stderr (not with --fast).
 #   A value flag also takes its value as the next word: --file notes.txt.
+#   -- ends the flags: everything after it is text, even when it starts with --.
 #
 # Rules the tool enforces (exit 4, nothing rendered):
 #   - a title is required for any text over the daemon's say threshold
@@ -35,7 +36,7 @@
 # strips them.
 # Pronunciation fixes live in the daemon config ([pronounce]), not in the text.
 #
-# Exit: 2 no text or unreadable --file · 3 render failed (stderr names the stage / kept draft) ·
+# Exit: 2 no text or unreadable --file · 3 render failed or cancelled (stderr names the stage / kept draft) ·
 #   4 refused (flag, title, tag, --episode, mpv missing) · 6 daemon down
 #   (start it with `make run` in the voice-say repo) · 7 timed out
 #   (a render that started still lands in the library — check voice-say history).
@@ -60,7 +61,6 @@ RUN_DIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)}"
 RUN_DIR="${RUN_DIR:-/tmp}"; RUN_DIR="${RUN_DIR%/}"
 MPV_SOCK="$RUN_DIR/voice-mpv.sock"
 PID_FILE="$RUN_DIR/voice-last.pid"
-LAST_PATH_FILE="$RUN_DIR/voice-last.path"
 
 # voice-ctl is expected next to this script, or on PATH.
 VOICE_CTL="$(dirname "$0")/voice-ctl"
@@ -86,6 +86,7 @@ SEEK_AMOUNT=""
 TAGS=()
 NEW_TAGS=()     # --new-tag: coined on purpose, skipped by the vocabulary check
 STREAM=0
+AFTER_DASHES=0
 STREAM_THRESHOLD="${VOICE_SAY_RENDER_STREAM_THRESHOLD:-1200}"
 
 # A value flag also takes its value as the next word (--file notes.txt): that
@@ -96,13 +97,16 @@ while [ $# -gt 0 ]; do
     --backend|--voice|--speed|--out|--file|--title|--title-from|--series|--episode|--seek|--tag|--new-tag)
       [ $# -ge 2 ] || { echo "ERR: $1 needs a value ($1=<value> or $1 <value>)" >&2; exit 4; }
       ARGS+=("$1=$2"); shift 2 ;;
+    --) ARGS+=("$@"); break ;;
     *) ARGS+=("$1"); shift ;;
   esac
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 for arg in "$@"; do
+  if [ "$AFTER_DASHES" = 1 ]; then TEXT="$TEXT $arg"; continue; fi
   case "$arg" in
+    --)          AFTER_DASHES=1 ;;
     --backend=*) BACKEND="${arg#*=}"; BACKEND_EXPLICIT=1 ;;
     --fast)      FAST=1 ;;  # stream from the fast backend, unarchived; explicit --backend= wins
     --voice=*)   VOICE="${arg#*=}"; VOICE_EXPLICIT=1 ;;
@@ -125,7 +129,7 @@ for arg in "$@"; do
     --help|-h)
       sed -n '2,/^set -euo/p' "$0" | sed -n '/^# /p' | sed 's/^# //'
       exit 0 ;;
-    --*)         echo "ERR: unknown flag '$arg'" >&2; exit 4 ;;
+    --*)         echo "ERR: unknown flag '$arg' (put -- before text that starts with --)" >&2; exit 4 ;;
     *)           TEXT="$TEXT $arg" ;;
   esac
 done
@@ -274,7 +278,7 @@ fi
 
 RENDER_PAYLOAD=$(BACKEND="$BACKEND" VOICE_FIELD="$VOICE_FIELD" SPEED="$SPEED" \
   USER_TAGS_JSON="$USER_TAGS_JSON" TITLE_FINAL="$TITLE_FINAL" SERIES="$SERIES" \
-  EPISODE="$EPISODE" python3 -I -c "
+  EPISODE="$EPISODE" python3 -I -X utf8 -c "
 import json, sys, os
 p = {
   'text': sys.stdin.read(),
@@ -325,13 +329,11 @@ if [ "$CURL_RC" = "28" ]; then
   echo "ERR: no reply within ${TIMEOUT}s (raise with VOICE_SAY_RENDER_TIMEOUT)." >&2
   echo "     If it had started, the daemon finishes and archives it — check history before retrying." >&2
   echo "     If it was still queued behind another render, it was dropped." >&2
-  rm -f "$RESPONSE_FILE"
   exit 7
 fi
 if [ "$CURL_RC" != "0" ] || [ "$HTTP_CODE" = "000" ]; then
   echo "ERR: voice-say daemon unreachable at $DAEMON_URL" >&2
   echo "     Start it with 'make run' in the voice-say repo." >&2
-  rm -f "$RESPONSE_FILE"
   exit 6
 fi
 if [ "$HTTP_CODE" != "200" ]; then
@@ -339,7 +341,12 @@ if [ "$HTTP_CODE" != "200" ]; then
   # Printed on stdout, sent to stderr: the 2>/dev/null only hides a parse
   # failure (then the raw body is shown instead).
   python3 -I -c "import json; d=json.load(open('$RESPONSE_FILE')); print(f\"  stage: {d.get('error')}\\n  message: {d.get('message')}\"); d.get('saved_ts') and print(f\"  kept: {'draft' if d.get('partial') else 'row'} {d['saved_ts']} (the finished part; Continue render in the app finishes a draft)\")" >&2 2>/dev/null || cat "$RESPONSE_FILE" >&2
-  rm -f "$RESPONSE_FILE"
+  exit 3
+fi
+# Cancel in the app answers 200 with no row.
+if python3 -I -c "import json, sys
+sys.exit(not json.load(open('$RESPONSE_FILE')).get('cancelled'))"; then
+  echo "ERR: the render was cancelled before it finished, nothing was saved" >&2
   exit 3
 fi
 
@@ -395,7 +402,6 @@ if [ "$PLAY" = "1" ]; then
       "$OUT" >"$MPV_LOG" 2>&1 &
   MPV_PID=$!
   echo "$MPV_PID" > "$PID_FILE"
-  echo "$OUT" > "$LAST_PATH_FILE"
   note "playing pid=$MPV_PID socket=$MPV_SOCK file=$OUT — voice-ctl toggle | seek ±N | stop"
 fi
 

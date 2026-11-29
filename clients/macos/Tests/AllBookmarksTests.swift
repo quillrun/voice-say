@@ -68,7 +68,7 @@ struct VisibleBookmarksTests {
          "history":[{"ts":"a","backend":"kokoro","archive_name":"a.mp3","text":"alpha story."},
                     {"ts":"b","backend":"kokoro","archive_name":"b.mp3","text":"beta story."}]}
         """#
-        s.apply(event: try #require(EventStreamReader.decodeEvent(name: "snapshot", data: json)))
+        s.apply(event: try TestSupport.event("snapshot", json))
         s.bookmarksFilter = true
         return s
     }

@@ -33,8 +33,11 @@ final class DaemonController {
 
     /// How to start the daemon, for the banners.
     static var startHint: String {
-        agentInstalled ? "start it from Settings › Services"
-                       : "start it with \"make run\" in the voice-say repo"
+        if let override = UserDefaults.standard.string(forKey: DefaultsKeys.baseURLOverride) {
+            return "check that the daemon at \(override) (voicesay.daemonURL) is running and the URL is right"
+        }
+        return agentInstalled ? "start it from Settings › Services"
+                              : "start it with \"make run\" in the voice-say repo"
     }
 
     /// `launchctl bootstrap gui/UID <plist>` — loads + runs the agent.

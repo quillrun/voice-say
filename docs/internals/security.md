@@ -4,9 +4,12 @@
 
 ## Trust boundary: one machine
 
-voice-say is designed to run **entirely on one machine** — no API keys, no cloud service, no
-third-party network calls in the render path. The only network traffic is loopback HTTP between the
-daemon and local backends. The model assumes a **single trusted local user**; there is no
+voice-say is designed to run **on one machine** — no API keys, no cloud service. With the default
+setup your text and audio never leave the Mac: the daemon talks to local backends over loopback
+HTTP, and sends text only to the backend URLs you configure. A backend you point at
+another host receives your text. One-time downloads happen outside the render path: the Kokoro
+model from Hugging Face and a spaCy English model on the first render, and Apple's speech asset for
+read-along. The model assumes a **single trusted local user**; there is no
 authentication layer because there is no remote surface to authenticate.
 
 ```mermaid
@@ -16,13 +19,14 @@ flowchart TB
     daemon --> backends[local backend services]
     daemon --> disk[(local files: audio archive / voice.db SQLite)]
   end
-  net((network / cloud)) -. no traffic .-> machine
+  net((network)) -. "one-time model downloads only" .-> machine
 ```
 
-## No telemetry — nothing leaves the machine
+## No telemetry
 
 - No analytics, crash reporting, usage pings, or phone-home of any kind.
-- No third-party network calls in the render path.
+- With the default setup, no text or audio is sent anywhere: the only network traffic is the
+  one-time model downloads listed above.
 - All artefacts (the audio archive and the `voice.db` SQLite store) are written to local paths you
   control via `data_root`.
 
@@ -69,8 +73,8 @@ list or a comma-separated value there.
 ## Shared Macs
 
 voice-say assumes one user per Mac: the daemon on `127.0.0.1` answers every
-local user. The CLI player's control socket (`voice-mpv.sock`), its pid and
-last-path files, the CLI logs and the app's socket (`voice-sayapp.sock`) sit in
+local user. The CLI player's control socket (`voice-mpv.sock`), its pid file,
+the CLI logs and the app's socket (`voice-sayapp.sock`) sit in
 the per-user temp dir (`$TMPDIR`, mode 0700 on macOS, the folder the app finds
 with `NSTemporaryDirectory()`), not the shared `/tmp`, so another user cannot
 plant them. `voice-ctl stop` only kills a pid that is an mpv.
@@ -121,7 +125,7 @@ or playback.
 ## Nothing personal in the repo
 
 Committed files carry only generic defaults (`default_backend = kokoro`,
-`default_voice = default`, `./data` for the data root) and no secrets. Your own
+`default_voice = default`, `~/.local/share/voice-say` for the data root) and no secrets. Your own
 paths, voices and backends live in files git ignores (`config.local.toml`, a
 backend catalog named by `VOICE_SAY_BACKENDS_CONFIG`), and your LaunchAgents in
 `~/Library/LaunchAgents/`; see

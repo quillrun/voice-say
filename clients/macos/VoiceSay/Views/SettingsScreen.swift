@@ -125,30 +125,14 @@ struct SettingsScreen: View {
         }
     }
 
-    private func dismiss() {
-        router.closeToList()
-    }
-
-    // Back button (left) replaces the old ✕. A downward swipe anywhere on the
-    // header bar also dismisses, mirroring the slide-from-top presentation.
+    // A downward swipe anywhere on the header bar also dismisses, mirroring
+    // the slide-from-top presentation.
     private var header: some View {
         HStack(spacing: Spacing.md) {
-            Button(action: dismiss) {
-                HStack(spacing: Spacing.xs) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Back")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                }
-                .foregroundStyle(Tokens.accent)
-                .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xs)
-                .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(Tokens.accent.opacity(0.45)))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
             // Esc belongs to the voice picker while it is up.
-            .keyboardShortcut(router.shortcutsOpen || showVoicePicker ? nil : .cancelAction)
-            .help("Back (Esc)")
+            BackButton(action: { router.closeToList() },
+                       escapeDisabled: router.shortcutsOpen || showVoicePicker,
+                       horizontal: Spacing.sm, vertical: Spacing.xs)
 
             Image(systemName: "gearshape")
                 .font(.system(size: 14))
@@ -174,7 +158,7 @@ struct SettingsScreen: View {
             DragGesture(minimumDistance: 20)
                 .onEnded { v in
                     // Downward swipe on the header dismisses.
-                    if v.translation.height > 60 { dismiss() }
+                    if v.translation.height > 60 { router.closeToList() }
                 }
         )
     }
@@ -292,7 +276,7 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Editable say-threshold row — replaces the old read-only configRow.
+    /// Editable say-threshold row.
     /// Stepper buttons commit immediately; the numeric field commits on Enter.
     /// commitThreshold() no-ops when unchanged, so neither path double-POSTs.
     private var sayThresholdEditor: some View {

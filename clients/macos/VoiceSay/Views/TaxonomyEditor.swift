@@ -1,7 +1,7 @@
 // TaxonomyEditor — the compose screen's tag + category picker: stages the
 // tags a new render will get (search → create rows → CATEGORIES → TAGS →
 // Save). It assigns and creates only; deleting a category or a tag from the
-// library lives in TaxonomyManager alone.
+// library lives in TaxonomyManageView alone.
 
 import SwiftUI
 
@@ -10,10 +10,9 @@ struct TaxonomyEditor: View {
     @Environment(CategoryStore.self) var categories
     @Environment(DeclaredTagsStore.self) var declaredTags
     @Environment(TagColorStore.self) var tagColors
-    @Environment(UIRouter.self) var router
 
     let staging: Binding<Set<String>>
-    var onClose: (() -> Void)? = nil
+    let onClose: () -> Void
 
     @State private var search = ""
     // Staged entry membership; `original` is the snapshot on
@@ -32,7 +31,7 @@ struct TaxonomyEditor: View {
 
     var body: some View {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let normQ = normalized(search)
+        let normQ = TagText.sanitized(search)
         let cats = categories.categories
             .filter { $0.tag != nil }
             .filter { q.isEmpty || $0.name.lowercased().contains(q) || ($0.tag ?? "").contains(q) }
@@ -51,7 +50,7 @@ struct TaxonomyEditor: View {
         return TaxonomyDialog(icon: "tag", title: "Tags & categories",
                               subtitle: "New render — tags apply when you render",
                               width: 460, maxBodyHeight: 400,
-                              search: $search, searchPrompt: "search or create…", onClose: close) {
+                              search: $search, searchPrompt: "search or create…", onClose: onClose) {
             if canCreateTag {
                 TaxonomyCreateRow(label: "Create #\(normQ)", icon: "plus", tone: Tokens.accent) { createTag(normQ) }
             }
@@ -124,12 +123,6 @@ struct TaxonomyEditor: View {
 
     private func save() {
         staging.wrappedValue = staged
-        close()
-    }
-
-    private func normalized(_ s: String) -> String { TagText.sanitized(s) }
-
-    private func close() {
-        if let onClose { onClose() } else { router.closeTagDialog() }
+        onClose()
     }
 }

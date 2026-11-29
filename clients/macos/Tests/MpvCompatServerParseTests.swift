@@ -7,6 +7,17 @@ import os
 import Testing
 @testable import VoiceSay
 
+private func unixAddress(_ path: String) -> sockaddr_un {
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    path.withCString { src in
+        withUnsafeMutablePointer(to: &addr.sun_path) { tup in
+            tup.withMemoryRebound(to: CChar.self, capacity: 104) { _ = strncpy($0, src, 103) }
+        }
+    }
+    return addr
+}
+
 @Suite("MpvCompatServer command parsing")
 struct MpvCompatServerParseTests {
 
@@ -68,13 +79,7 @@ struct MpvCompatServerParseTests {
         #expect(!MpvCompatServer.isLive(path))
         // A crashed owner leaves a bound-but-closed socket file behind.
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        path.withCString { src in
-            withUnsafeMutablePointer(to: &addr.sun_path) { tup in
-                tup.withMemoryRebound(to: CChar.self, capacity: 104) { _ = strncpy($0, src, 103) }
-            }
-        }
+        var addr = unixAddress(path)
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
@@ -99,13 +104,7 @@ struct MpvCompatServerParseTests {
 struct MpvCompatServerSocketTests {
     private func connectUnix(_ path: String) -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        path.withCString { src in
-            withUnsafeMutablePointer(to: &addr.sun_path) { tup in
-                tup.withMemoryRebound(to: CChar.self, capacity: 104) { _ = strncpy($0, src, 103) }
-            }
-        }
+        var addr = unixAddress(path)
         let ok = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0

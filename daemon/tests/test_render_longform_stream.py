@@ -23,22 +23,7 @@ import pytest
 from voice_say import engine
 
 
-@pytest.fixture(autouse=True)
-def _chunking_catalog(monkeypatch):
-    """Pin a synthetic single-entry catalog. The shipped tts-local entries set
-    longform_chunk_max=12500 (whole-module POSTs), which would collapse the
-    multi-chunk fixtures here to one chunk; the synthetic backend keeps the
-    global LONGFORM_CHUNK_MAX so the chunking paths stay exercised."""
-    fake = engine.Backend(
-        id="test-stream", label="TestStream", port=1,
-        default_voice="af_alloy", voices=("af_alloy",),
-        # True: a no-emotion backend collapses all whitespace (paragraph
-        # breaks included) before chunking, which would fold the multi-chunk
-        # fixtures into one paragraph.
-        supports_speed=False, supports_emotion_tags=True,
-        accent="#888888", timeout_s=60.0, output_format="wav",
-    )
-    monkeypatch.setattr(engine, "BACKENDS", {"test-stream": fake})
+pytestmark = pytest.mark.usefixtures("chunking_catalog")
 
 
 
@@ -53,7 +38,6 @@ class _Recorder:
 
     def __init__(self) -> None:
         self.episode_events: list[dict] = []
-        self.history_events: list[dict] = []
 
     def on_episode(self, event: dict) -> None:
         self.episode_events.append(event)
@@ -62,19 +46,16 @@ class _Recorder:
         # Mirror State.record_history's {type:"render"} shape so ordering
         # against episode_complete is observable in one stream.
         self.episode_events.append({"type": "render", "ts": entry.get("ts")})
-        self.history_events.append(dict(entry))
 
 
 @pytest.fixture
-def stub_pipeline(monkeypatch, tmp_path):
+def stub_pipeline(monkeypatch, stub_sinks, created_wavs):
     """Stub TTS + sinks + db so render_longform runs with no I/O deps.
 
     Returns a dict of bookkeeping: the list of insert_render calls and the
     set of transient wav paths the engine created (so the test can assert
     they were cleaned up after the run).
     """
-    created_wavs: list[Path] = []
-    inserts: list[dict] = []
 
     async def fake_tts_post(text, backend, voice, speed, client,
                             response_format=None, chunk_index=None, mock=False, **_kw):
@@ -82,40 +63,9 @@ def stub_pipeline(monkeypatch, tmp_path):
         # chunk text length so durations differ chunk-to-chunk.
         return b"RIFFwav" + text.encode("utf-8")[:8]
 
-    real_mkstemp = engine.tempfile.mkstemp
-
-    def tracking_mkstemp(*args, **kwargs):
-        fd, name = real_mkstemp(*args, **kwargs)
-        p = Path(name)
-        if "stream" in p.name or "vs-lf" in p.name:
-            created_wavs.append(p)
-        return fd, name
-
-    def fake_concat(wav_paths, out_stem):
-        # The canonical artefact. Must exist + be non-empty for the engine's
-        # read_bytes() to succeed. Independent of the transient chunks.
-        out = tmp_path / f"{out_stem}.mp3"
-        out.write_bytes(b"ID3concat-mp3")
-        return out
-
-    def fake_probe(path, fmt="mp3"):
-        # Deterministic, size-derived duration so per-chunk durations differ
-        # and the cumulative sum strictly increases.
-        try:
-            return float(len(Path(path).read_bytes())) / 10.0
-        except OSError:
-            return 1.0
-
-    def fake_insert(entry):
-        inserts.append(dict(entry))
-
     monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine.tempfile, "mkstemp", tracking_mkstemp)
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", fake_probe)
-    monkeypatch.setattr(engine._db, "insert_render", fake_insert)
 
-    return {"created_wavs": created_wavs, "inserts": inserts}
+    return {"created_wavs": created_wavs, "inserts": stub_sinks["inserts"]}
 
 
 def _run(coro):
@@ -305,7 +255,6 @@ def test_chunk_longform_no_fabricated_break_in_split_paragraph():
     # (single spaces), with exactly one \n\n before "Short tail.".
     full = "".join(s + c for c, s in zip(chunks, seps))
     assert full == para + "\n\nShort tail."
-    assert para not in ("",) and "\n\n" not in para           # sanity
     # The old uniform join WOULD have inserted extra (fabricated) breaks.
     assert "\n\n".join(chunks).count("\n\n") > full.count("\n\n")
     # chunk_text (the wrapper) returns the same chunk list, unchanged.

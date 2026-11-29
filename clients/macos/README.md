@@ -10,20 +10,26 @@ daemon over plain HTTP + SSE — start the daemon first (see
 
 ## Build & run
 
+Requires macOS 26 and Xcode 26 (Swift 6.2 tools, see `Package.swift`).
+
 ```sh
-# From this directory:
-swift build -c release                   # compile
-./build-app.sh                           # assemble + sign VoiceSay.app
-open build/VoiceSay.app
+# From the repo root, after `make setup`:
+make app                                 # compile, assemble + sign VoiceSay.app
+open clients/macos/build/VoiceSay.app
 ```
+
+`make app` installs Pillow into the daemon venv and runs `build-app.sh` with it. To run
+`./build-app.sh` from this directory yourself, set `ICON_PYTHON=<a python with Pillow>`, because the
+icon is drawn with Pillow and the script stops without it.
 
 `build-app.sh` does the full pipeline: `swift build`, assemble the `.app`
 bundle, regenerate the icon if `build-icon.py` changed, code-sign (a stable
 self-signed identity if present, else ad-hoc). `VOICE_SAY_DESKTOP_LINK=1`
 also links it on the Desktop; `VOICE_SAY_ICON=<png>` builds the icon from an
 image instead of drawing it. `VOICE_SAY_SAMPLES=<dir>` bundles the
-`<voice>.mp3` clips in that directory as voice-picker previews; a voice
-without a clip shows no preview. Build artifacts (`.build/`, `build/`,
+`<backend>/<voice>.mp3` and `<voice>.mp3` clips in that directory as
+voice-picker previews (a backend's own clip first); a voice without a clip
+shows no preview. Build artifacts (`.build/`, `build/`,
 `*.app`) are gitignored.
 
 The app talks to the daemon at `http://127.0.0.1:8890`. For a daemon on
@@ -51,9 +57,9 @@ gear or the daemon pill. It slides in from the top and is dismissed with the
   start/restart/stop appear once its LaunchAgent is installed
   (`daemon/launchd/local.voicesay.daemon.plist.example`); otherwise start it
   with `make run`.
-- **Configuration** — writable **default backend** and **default voice**
-  pickers (persisted to the daemon via `POST /config`), and read-only daemon
-  facts (archive root, db path, say threshold).
+- **Configuration** — writable **default backend**, **default voice** and
+  **say threshold** (persisted to the daemon via `POST /config`), and read-only
+  daemon facts (archive root, db path).
 
 ## Security posture
 

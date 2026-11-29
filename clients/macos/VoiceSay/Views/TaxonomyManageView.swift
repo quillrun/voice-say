@@ -101,50 +101,53 @@ struct TaxonomyManageView: View {
     /// the "add" button reflects what CategoryStore.addCategory will accept.
     private var canAddCategory: Bool {
         let existingTags = Set(store.tagUniverse.map { $0.0 } + declaredTags.declared)
-        let tokens = Set(categories.categories.flatMap { cat -> [String] in
-            var t = [cat.id, CategoryStore.normalizedTag(cat.name)]
-            if let tag = cat.tag { t.append(tag) }
-            return t
-        }).union(CategoryStore.builtinReservedTokens)
         return TagAssignCore.canCreateCategory(
-            normalizedQuery: CategoryStore.normalizedTag(trimmedNewCategory),
+            normalizedQuery: TagText.sanitized(trimmedNewCategory),
             existingTags: existingTags,
-            categoryTokens: tokens
+            categoryTokens: categories.collisionTokens
         )
     }
 
     private var addCategoryRow: some View {
+        addRow(icon: "folder.badge.plus", tone: Tokens.add, placeholder: "new category…",
+               text: $newCategoryName, trimmed: trimmedNewCategory, canAdd: canAddCategory,
+               help: "Create category", action: addCategory)
+    }
+
+    private func addRow(icon: String, tone: Color, placeholder: String, text: Binding<String>,
+                        trimmed: String, canAdd: Bool, help: String,
+                        action: @escaping () -> Void) -> some View {
         HStack(spacing: Spacing.sm) {
-            Image(systemName: "folder.badge.plus")
+            Image(systemName: icon)
                 .font(.system(size: 11))
-                .foregroundStyle(Tokens.add)
+                .foregroundStyle(tone)
                 .frame(width: 16)
-            TextField("new category…", text: $newCategoryName)
+            TextField(placeholder, text: text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, design: .monospaced))
                 .foregroundStyle(Tokens.text)
-                .onSubmit { addCategory() }
+                .onSubmit { action() }
             // When the name collides with an existing tag/category or a reserved
             // token, hint why the button is disabled.
-            if !trimmedNewCategory.isEmpty && !canAddCategory {
+            if !trimmed.isEmpty && !canAdd {
                 Text("exists")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Tokens.ultraDim)
             }
-            Button(action: addCategory) {
+            Button(action: action) {
                 Text("add")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(canAddCategory ? Tokens.add : Tokens.ultraDim)
+                    .foregroundStyle(canAdd ? tone : Tokens.ultraDim)
             }
             .buttonStyle(.plain)
-            .disabled(!canAddCategory)
-            .help("Create category")
+            .disabled(!canAdd)
+            .help(help)
         }
         .padding(.horizontal, Spacing.md)
         .frame(height: rowHeight)
-        .background(Tokens.add.opacity(0.06))
+        .background(tone.opacity(0.06))
         .overlay(RoundedRectangle(cornerRadius: Radius.sm)
-                    .strokeBorder(Tokens.add.opacity(0.4),
+                    .strokeBorder(tone.opacity(0.4),
                                   style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
         .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
     }
@@ -190,46 +193,13 @@ struct TaxonomyManageView: View {
         guard !nq.isEmpty else { return false }
         let existingTags = Set(store.tagUniverse.map { $0.0 } + declaredTags.declared)
         if existingTags.contains(nq) { return false }
-        let catTokens = Set(categories.categories.flatMap { cat -> [String] in
-            var t = [cat.id, CategoryStore.normalizedTag(cat.name)]
-            if let tag = cat.tag { t.append(tag) }
-            return t
-        }).union(CategoryStore.builtinReservedTokens)
-        return !catTokens.contains(nq)
+        return !categories.collisionTokens.contains(nq)
     }
 
     private var addTagRow: some View {
-        HStack(spacing: Spacing.sm) {
-            Image(systemName: "plus")
-                .font(.system(size: 11))
-                .foregroundStyle(Tokens.accent)
-                .frame(width: 16)
-            TextField("new tag…", text: $newTagName)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5, design: .monospaced))
-                .foregroundStyle(Tokens.text)
-                .onSubmit { addTag() }
-            if !trimmedNewTag.isEmpty && !canAddTag {
-                Text("exists")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Tokens.ultraDim)
-            }
-            Button(action: addTag) {
-                Text("add")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(canAddTag ? Tokens.accent : Tokens.ultraDim)
-            }
-            .buttonStyle(.plain)
-            .disabled(!canAddTag)
-            .help("Create tag")
-        }
-        .padding(.horizontal, Spacing.md)
-        .frame(height: rowHeight)
-        .background(Tokens.accent.opacity(0.06))
-        .overlay(RoundedRectangle(cornerRadius: Radius.sm)
-                    .strokeBorder(Tokens.accent.opacity(0.4),
-                                  style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-        .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
+        addRow(icon: "plus", tone: Tokens.accent, placeholder: "new tag…",
+               text: $newTagName, trimmed: trimmedNewTag, canAdd: canAddTag,
+               help: "Create tag", action: addTag)
     }
 
     /// Declare a brand-new tag type (immediate). It becomes visible in the list

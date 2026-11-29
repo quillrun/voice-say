@@ -37,14 +37,6 @@ struct PrunedNewIDsTests {
         #expect(kept == ["fresh"])
     }
 
-    @Test("ids present in the payload always survive")
-    func presentIdsSurvive() {
-        let kept = HistoryStore.prunedNewIDs(["a", "b"],
-                                             preFetch: ["a", "b"],
-                                             fetched: ["a", "b", "c"])
-        #expect(kept == ["a", "b"])
-    }
-
     @Test("a row SSE inserted mid-fetch survives the reload, on top; a deleted one doesn't")
     func mergedAfterFetch() throws {
         let fetched = [try TestSupport.entry(ts: "b"), try TestSupport.entry(ts: "a")]

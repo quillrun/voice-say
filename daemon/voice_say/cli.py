@@ -154,7 +154,8 @@ def _entry_line(e: dict[str, Any]) -> str:
     if ov.get("series"):
         ep = ov.get("episode")
         where = f"  [{ov['series']}" + (f" · {ep}" if ep is not None else "") + "]"
-    tags = sorted(set(e.get("tags") or []) | set(ov.get("tags") or []))
+    tags = sorted((set(e.get("tags") or []) | set(ov.get("tags") or []))
+                  - set(ov.get("removed_tags") or []))
     tag_s = f"  #{' #'.join(tags)}" if tags else ""
     return (f"{e['ts']}  {flags} {e.get('kind', 'render'):6} {_fmt_dur(e.get('duration_s')):>6}  "
             f"{title}{where}{tag_s}")
@@ -274,9 +275,26 @@ def cmd_restart(a: argparse.Namespace) -> int:
     return EXIT_OK if body.get("up") else EXIT_DAEMON_ERROR
 
 
+def _cold_tier_path(path: str) -> str | None:
+    """Where retention moved an archive file: <archive_root>/.cold/<same relative
+    path>. The daemon names its archive root, so a remote CLI needs no local copy."""
+    archive_root = _request("GET", "/health").get("archive_root")
+    if not archive_root:
+        return None
+    try:
+        relative = os.path.relpath(os.path.realpath(path), os.path.realpath(archive_root))
+    except ValueError:
+        return None
+    if relative.startswith(os.pardir):
+        return None
+    return os.path.join(archive_root, ".cold", relative)
+
+
 def _trash(path: str) -> str:
     """Move an archive file to the Trash the way the app does (never rm).
     Returns a one-line note for the user."""
+    if path and not os.path.exists(path):
+        path = _cold_tier_path(path) or path
     if not path or not os.path.exists(path):
         return "file: not on disk (already gone)"
     tool = shutil.which("trash")
@@ -329,12 +347,20 @@ def cmd_set(a: argparse.Namespace) -> int:
             return _refuse_unknown(unknown, known, remedy="--allow-new-tags")
 
     entry = None
-    if a.delete and not a.keep_file:
-        # The row's file, before the overlay write: the same order the app
-        # should use (overlay first, then the file) is kept below. /history is
-        # the only route that names the file, and it holds the newest rows only.
+    if (a.delete and not a.keep_file) or a.clear_tags:
+        # /history is the only route that names a row's file and render-time
+        # tags, and it holds the newest rows only.
         hist = _request("GET", "/history", params={"limit": HISTORY_MAX})
         entry = next((e for e in hist.get("entries", []) if e.get("ts") == a.ts), None)
+    if a.clear_tags:
+        if entry is None:
+            print(f"ERR: --clear-tags hides the render-time tags too and cannot read them, "
+                  f"because the entry is not among the newest {HISTORY_MAX} renders",
+                  file=sys.stderr)
+            return EXIT_REFUSED
+        already_hidden = (entry.get("overlay") or {}).get("removed_tags") or []
+        payload["removed_tags"] = sorted(set(entry.get("tags") or []) | set(already_hidden)
+                                         | set(a.remove_tag or []))
 
     row = _request("POST", f"/overlays/{_seg(a.ts)}", body=payload)
     if a.json:

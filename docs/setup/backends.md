@@ -44,7 +44,7 @@ flowchart LR
 
 The committed catalog (`daemon/voice_say/config.py` `DEFAULT_BACKENDS`) has one entry,
 `kokoro`: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) served by
-[mlx-audio](https://github.com/Blaizzy/mlx-audio)'s server on Apple Silicon.
+[mlx-audio](https://github.com/Neywa-Labs/mlx-audio)'s server on Apple Silicon.
 `make kokoro` runs the lines below (pinned to the versions measured together:
 mlx-audio 0.6.1, misaki 0.9.4); `make kokoro-run` starts the server.
 
@@ -61,8 +61,9 @@ ln -sf "$(brew --prefix)/lib/libespeak-ng.dylib" \
 ```
 
 `misaki` is Kokoro's text-to-phoneme step; `mlx-audio[server]` does not pull it in.
-The first render downloads the model from Hugging Face (689 MB with its voice packs);
-loading it takes ~8 s on an M2 Pro (16 GB), then under a second for a short line. Voices (`af_heart`,
+The first render downloads the model from Hugging Face (`mlx-community/Kokoro-82M-bf16`, about
+355 MB with its voice packs) and, for misaki, a spaCy English model (`en_core_web_sm`, about 13 MB)
+from GitHub. Loading the model takes ~8 s on an M2 Pro (16 GB), then under a second for a short line. Voices (`af_heart`,
 `bm_george`, …) come from the server; `voice-say voices kokoro` lists them.
 
 ## Adding a backend
@@ -73,9 +74,14 @@ so list every backend you want. An entry needs two fields:
 ```json
 {
   "kokoro": {"url": "http://127.0.0.1:8000", "model": "mlx-community/Kokoro-82M-bf16"},
+  "qwen3-tts": {"url": "http://127.0.0.1:8000", "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit", "default_voice": "ryan"},
   "my-tts": {"url": "http://127.0.0.1:9000", "model": "tts-1"}
 }
 ```
+
+`qwen3-tts` uses the same mlx-audio server as `kokoro`: the server loads each model the first
+time a request names it, so one server can run several of mlx-audio's text-to-speech models.
+Models that need a reference clip for every render (voice cloning) don't fit this contract.
 
 ```sh
 VOICE_SAY_BACKENDS_CONFIG=$(pwd)/my-backends.json make run
@@ -86,7 +92,7 @@ The other fields are optional:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `url` | — | Base URL of the server (`http://host:port`; a trailing `/v1` is dropped). An entry may give `host` + `port` instead. |
+| `url` | — | Base URL of the server (`http://host:port`; a trailing `/v1` is dropped). An entry may give `host` + `port` instead. The daemon sends each render's text to this URL, so a server on another host receives your text. |
 | `model` | `tts-1` | Sent as the OpenAI `model` field, so one server can serve several models. |
 | `voices` | asked from the server | The voice list for pickers. Leave it out and the daemon asks `GET /v1/audio/voices?model=`; give `[]` for a server that has no list. Not an allowlist: any voice passes through. |
 | `default_voice` | `default` | Voice when the caller names none; `default` sends no voice field. |

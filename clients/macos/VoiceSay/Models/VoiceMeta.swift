@@ -6,10 +6,11 @@
 //   • a graceful derivation for unknown ids (tone from the af_/am_/bf_/bm_
 //     prefix convention, a humanized label, a neutral descriptor).
 //
-// Sample audio: per-voice preview clips are BUNDLED in the .app at
-// Contents/Resources/samples/<voice>.mp3 (copied in by build-app.sh from the
-// VOICE_SAY_SAMPLES directory). `sampleURL` returns the bundled clip, falling
-// back to an archive copy; the picker hides the preview when neither exists.
+// Sample audio: preview clips are BUNDLED in the .app at
+// Contents/Resources/samples/<backend>/<voice>.mp3 or samples/<voice>.mp3
+// (copied in by build-app.sh from the VOICE_SAY_SAMPLES directory).
+// `sampleURL(backend:)` returns the bundled clip, falling back to an archive
+// copy; the picker hides the preview when neither exists.
 
 import Foundation
 
@@ -30,20 +31,33 @@ struct VoiceMeta {
     // shows samplePlayer.remainingS (the real countdown) instead.
     let sampleSeconds: Double
 
-    /// A real per-voice preview clip, if one exists. Prefers the copy
-    /// BUNDLED inside the .app (Contents/Resources/samples/<voice>.mp3), which
-    /// nothing outside the build can change. Falls back to an archive copy
-    /// (<archive_root>/_samples/<voice>.mp3) for any voice not bundled. nil
-    /// when neither exists (the picker card then has no preview).
-    var sampleURL: URL? {
-        if let bundled = Bundle.main.url(
-            forResource: id, withExtension: "mp3", subdirectory: "samples") {
-            return bundled
+    /// A real preview clip for this voice on `backend`, if one exists. Prefers
+    /// the copy BUNDLED inside the .app (Contents/Resources/samples), which
+    /// nothing outside the build can change, then an archive copy
+    /// (<archive_root>/_samples). nil when neither exists (the picker card
+    /// then has no preview).
+    func sampleURL(backend: String) -> URL? {
+        Self.sampleURL(backend: backend, voice: id,
+                       bundleRoot: Bundle.main.resourceURL,
+                       archiveRoot: AppPaths.voiceArchive)
+    }
+
+    /// Clip lookup, in order: <bundleRoot>/samples/<backend>/<voice>.mp3, then
+    /// <bundleRoot>/samples/<voice>.mp3, then the same two under
+    /// <archiveRoot>/_samples. A voice id offered by two backends gets each
+    /// backend's own clip; the flat <voice>.mp3 serves any backend without one
+    /// (so a bundled flat clip wins over an archive backend clip).
+    static func sampleURL(backend: String, voice: String,
+                          bundleRoot: URL?, archiveRoot: URL) -> URL? {
+        let dirs = [bundleRoot?.appendingPathComponent("samples"),
+                    archiveRoot.appendingPathComponent("_samples")].compactMap { $0 }
+        for dir in dirs {
+            for d in [dir.appendingPathComponent(backend), dir] {
+                let url = d.appendingPathComponent("\(voice).mp3")
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
         }
-        let legacy = AppPaths.voiceArchive
-            .appendingPathComponent("_samples")
-            .appendingPathComponent("\(id).mp3")
-        return FileManager.default.fileExists(atPath: legacy.path) ? legacy : nil
+        return nil
     }
 }
 

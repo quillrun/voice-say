@@ -12,26 +12,13 @@ touched, mirroring test_render_longform_stream.py.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 import pytest
 
 from voice_say import engine
 
 
-@pytest.fixture(autouse=True)
-def _chunking_catalog(monkeypatch):
-    """Pin a synthetic single-entry catalog. A catalog entry with a large
-    longform_chunk_max would collapse the multi-chunk fixtures here to one
-    chunk; the synthetic backend keeps the global LONGFORM_CHUNK_MAX so the
-    chunking paths stay exercised."""
-    fake = engine.Backend(
-        id="test-stream", label="TestStream", port=1,
-        default_voice="af_alloy", voices=("af_alloy",),
-        supports_speed=False, supports_emotion_tags=False,
-        accent="#888888", timeout_s=60.0, output_format="wav",
-    )
-    monkeypatch.setattr(engine, "BACKENDS", {"test-stream": fake})
+pytestmark = pytest.mark.usefixtures("chunking_catalog")
 
 from voice_say._episode_registry import EpisodeRegistry
 
@@ -42,11 +29,9 @@ THREE_CHUNK_TEXT = f"{_PARA}\n\n{_PARA}\n\n{_PARA}"
 # One paragraph under the chunk cap → chunk_text yields exactly 1 chunk.
 ONE_CHUNK_TEXT = _PARA
 
-# A SENTENCE-based multi-chunk fixture that survives engine._validate's
-# whitespace-collapse (the padded "x"*N text collapses to a single degenerate
-# chunk; sentence text with periods sentence-splits into real chunks). Used by
-# the resume tests, where the validated chunk list must be a genuine >1 chunk
-# split so an offset can land on a real chunk seam.
+# A SENTENCE-based multi-chunk fixture: each paragraph sentence-splits into
+# several chunks. Used by the resume tests, where the offset must land on a
+# seam inside a paragraph as well as between paragraphs.
 _SENT = "The quick brown fox jumps over the lazy dog. "
 _SENT_PARA = _SENT * 30   # ~1350 chars > LONGFORM_CHUNK_MAX → sentence-splits
 MULTI_SENT_TEXT = f"{_SENT_PARA}\n\n{_SENT_PARA}"
@@ -54,7 +39,7 @@ MULTI_SENT_TEXT = f"{_SENT_PARA}\n\n{_SENT_PARA}"
 
 def _validated_chunks(text: str):
     """The chunk list the engine actually renders for `text` — i.e. AFTER
-    _validate (which collapses whitespace). resume_longform re-chunks the
+    _validate. resume_longform re-chunks the
     STORED full text via chunk_text directly (no re-validate), so a draft's
     resume_full_text must be the validated/joined episode text. This returns
     (validated_full_text, chunks) so tests can seed a faithful draft row."""
@@ -74,34 +59,6 @@ def _offset_after(chunks, n: int) -> int:
     for i, c in enumerate(chunks[:n]):
         acc += len(c) + (2 if i else 0)
     return acc
-
-
-@pytest.fixture
-def stub_sinks(monkeypatch, tmp_path):
-    """Stub the audio sinks + db so _finalize_longform runs with no I/O deps.
-
-    Returns {'inserts': [...]} — the canonical rows that would have been
-    written (empty after a cancel, length 1 after a finalize)."""
-    inserts: list[dict] = []
-
-    def fake_concat(wav_paths, out_stem):
-        out = tmp_path / f"{out_stem}.mp3"
-        out.write_bytes(b"ID3concat-mp3")
-        return out
-
-    def fake_probe(path, fmt="mp3"):
-        try:
-            return float(len(Path(path).read_bytes())) / 10.0
-        except OSError:
-            return 1.0
-
-    def fake_insert(entry):
-        inserts.append(dict(entry))
-
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", fake_probe)
-    monkeypatch.setattr(engine._db, "insert_render", fake_insert)
-    return {"inserts": inserts}
 
 
 def test_registry_unknown_id_is_false():
@@ -185,7 +142,6 @@ async def test_finalize_keeps_partial_as_draft(stub_sinks, monkeypatch):
     chunk 1 is in flight (before it completes), so the very next loop-top
     (idx=1) breaks. chunk 2 must never render."""
     events: list[dict] = []
-    started = asyncio.Event()
     blocked = asyncio.Event()
     captured: dict[str, str] = {}
     gate1 = asyncio.Event()
@@ -195,7 +151,7 @@ async def test_finalize_keeps_partial_as_draft(stub_sinks, monkeypatch):
         events.append(ev)
         if ev["type"] == "episode_start":
             captured["id"] = ev["episode_id"]
-            started.set()
+            captured["full_text"] = ev["text"]
 
     async def gated_tts(text, backend, voice, speed, client,
                         response_format=None, chunk_index=None, mock=False, **_kw):
@@ -235,6 +191,11 @@ async def test_finalize_keeps_partial_as_draft(stub_sinks, monkeypatch):
     assert "draft" in stub_sinks["inserts"][0].get("tags", [])
     assert "draft" in (entry.get("tags") or [])
     assert calls["n"] == 1  # finalize stopped the render before chunk 2
+    # The draft records where chunk 1 ends and the full text the reader was shown.
+    row = stub_sinks["inserts"][0]
+    assert row["resume_char_offset"] == len(_PARA)
+    assert row["resume_full_text"] == THREE_CHUNK_TEXT
+    assert row["resume_full_text"] == captured["full_text"]
     # Registry cleaned up.
     assert reg.get(captured["id"]) is None
 
@@ -247,7 +208,6 @@ async def test_finalize_single_chunk_keeps_as_draft(stub_sinks, monkeypatch):
     LAST chunk — used to finish normally and never get tagged 'draft'. The
     post-chunk re-check fixes it; this test fails without that re-check."""
     events: list[dict] = []
-    started = asyncio.Event()
     blocked = asyncio.Event()
     captured: dict[str, str] = {}
     gate1 = asyncio.Event()
@@ -257,7 +217,7 @@ async def test_finalize_single_chunk_keeps_as_draft(stub_sinks, monkeypatch):
         events.append(ev)
         if ev["type"] == "episode_start":
             captured["id"] = ev["episode_id"]
-            started.set()
+            captured["full_text"] = ev["text"]
 
     async def gated_tts(text, backend, voice, speed, client,
                         response_format=None, chunk_index=None, mock=False, **_kw):
@@ -294,111 +254,12 @@ async def test_finalize_single_chunk_keeps_as_draft(stub_sinks, monkeypatch):
     assert "draft" in stub_sinks["inserts"][0].get("tags", [])
     assert "draft" in (entry.get("tags") or [])
     assert calls["n"] == 1
+    # The draft records the whole text as read and the end of the only chunk.
+    row = stub_sinks["inserts"][0]
+    assert row["resume_full_text"] == ONE_CHUNK_TEXT
+    assert row["resume_char_offset"] == len(ONE_CHUNK_TEXT)
+    assert row["resume_full_text"] == captured["full_text"]
     assert reg.get(captured["id"]) is None
-
-
-async def test_finalize_persists_resume_boundary_single_chunk(stub_sinks, monkeypatch):
-    """A single-chunk draft persists resume_full_text == the joined full text
-    and resume_char_offset == len(chunk1) (the clean chunk-boundary offset).
-
-    Without the persisted boundary a later POST /episode/resume cannot know how
-    far the draft got. Reuses the gated_tts pattern from the single-chunk test."""
-    started = asyncio.Event()
-    blocked = asyncio.Event()
-    captured: dict[str, str] = {}
-    gate1 = asyncio.Event()
-    calls = {"n": 0}
-
-    def emit(ev):
-        if ev["type"] == "episode_start":
-            captured["id"] = ev["episode_id"]
-            captured["full_text"] = ev["text"]
-            started.set()
-
-    async def gated_tts(text, backend, voice, speed, client, response_format=None, chunk_index=None, mock=False, **_kw):
-        calls["n"] += 1
-        blocked.set()
-        await gate1.wait()
-        return b"RIFFwav-chunk1"
-
-    monkeypatch.setattr(engine, "_tts_post", gated_tts)
-
-    reg = EpisodeRegistry()
-    backend_id = next(iter(engine.BACKENDS))
-
-    async def run():
-        return await engine.render_longform(
-            ONE_CHUNK_TEXT, backend_id=backend_id, mode="stream",
-            on_episode_event=emit, episode_registry=reg)
-
-    task = asyncio.ensure_future(run())
-    await asyncio.wait_for(blocked.wait(), timeout=2)
-    assert reg.request_finalize(captured["id"]) is True
-    gate1.set()
-    await asyncio.wait_for(task, timeout=3)
-
-    row = stub_sinks["inserts"][0]
-    # episode_full_text for a single chunk is just that chunk (no join seam).
-    assert row.get("resume_full_text") == ONE_CHUNK_TEXT
-    assert row.get("resume_char_offset") == len(ONE_CHUNK_TEXT)
-    # The persisted full text is exactly what the reader was shown.
-    assert row["resume_full_text"] == captured["full_text"]
-
-
-async def test_finalize_persists_resume_boundary_multi_chunk(stub_sinks, monkeypatch):
-    """Finalize a real multi-chunk render WHILE chunk 1 is in flight persists
-    resume_char_offset == len(chunk1) (the first clean seam) and the full
-    joined (validated) text. Mirrors test_finalize_keeps_partial_as_draft's
-    gate idiom: chunk 1 blocks; finalize is requested before it lands, so the
-    idx=1 top-of-loop gate breaks and chunk 2 never renders.
-
-    Uses the SENTENCE-based fixture (the padded "x" text collapses to one
-    degenerate chunk under _validate; sentence text splits into real chunks)."""
-    full_validated, chunks = _validated_chunks(MULTI_SENT_TEXT)
-    assert len(chunks) >= 2   # guard: the fixture really is multi-chunk
-
-    blocked = asyncio.Event()
-    captured: dict[str, str] = {}
-    gate1 = asyncio.Event()
-    calls = {"n": 0}
-
-    def emit(ev):
-        if ev["type"] == "episode_start":
-            captured["id"] = ev["episode_id"]
-            captured["full_text"] = ev["text"]
-
-    async def gated_tts(text, backend, voice, speed, client, response_format=None, chunk_index=None, mock=False, **_kw):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            blocked.set()
-            await gate1.wait()        # hold chunk 1 in flight
-            return b"RIFFwav-chunk1"
-        await asyncio.Event().wait()  # chunk 2+ must NEVER run
-        return b"unreachable"
-
-    monkeypatch.setattr(engine, "_tts_post", gated_tts)
-
-    reg = EpisodeRegistry()
-    backend_id = next(iter(engine.BACKENDS))
-
-    async def run():
-        return await engine.render_longform(
-            MULTI_SENT_TEXT, backend_id=backend_id, mode="stream",
-            on_episode_event=emit, episode_registry=reg)
-
-    task = asyncio.ensure_future(run())
-    await asyncio.wait_for(blocked.wait(), timeout=2)    # chunk 1 in flight
-    assert reg.request_finalize(captured["id"]) is True  # finalize before it lands
-    gate1.set()                                          # let chunk 1 finish
-    await asyncio.wait_for(task, timeout=3)
-
-    row = stub_sinks["inserts"][0]
-    # Only chunk 1 rendered → offset is the end of chunk 1 (no preceding seam).
-    assert row.get("resume_char_offset") == len(chunks[0])
-    assert row.get("resume_full_text") == full_validated
-    assert row["resume_full_text"] == captured["full_text"]
-    assert "draft" in row.get("tags", [])
-    assert calls["n"] == 1
 
 
 def _seed_draft_row(monkeypatch, *, full_text, offset, backend_id,
@@ -461,7 +322,6 @@ async def test_resume_round_trip_completes_one_row(stub_sinks, monkeypatch, tmp_
 
     # Capture the WAV count handed to concat.
     concat_calls: dict[str, int] = {}
-    orig_concat = stub_sinks  # noqa: F841 — stub_sinks already patched concat
 
     def counting_concat(wav_paths, out_stem):
         concat_calls["n"] = len(wav_paths)
@@ -641,8 +501,7 @@ async def test_force_finalize_drops_in_flight_keeps_completed(stub_sinks, monkey
     awaited), chunk 3 never starts. Unlike plain finalize this does not wait for
     the in-flight chunk to finish.
 
-    Sentence fixture (the padded 'x' text collapses to one chunk under
-    _validate; sentence text splits into real chunks)."""
+    Sentence fixture, so the chunks split inside a paragraph."""
     full_validated, chunks = _validated_chunks(MULTI_SENT_TEXT)
     assert len(chunks) >= 2
 
@@ -692,6 +551,8 @@ async def test_force_finalize_drops_in_flight_keeps_completed(stub_sinks, monkey
     # Only chunk 1 kept → the resume boundary is the end of chunk 1, so a later
     # resume re-renders the dropped chunk 2 onward.
     assert stub_sinks["inserts"][0].get("resume_char_offset") == len(chunks[0])
+    # The draft keeps the text with its real separators (spaces inside a paragraph).
+    assert stub_sinks["inserts"][0].get("resume_full_text") == full_validated
     assert reg.get(captured["id"]) is None
 
 
