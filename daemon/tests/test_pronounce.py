@@ -26,7 +26,7 @@ def test_config_reads_table_and_drops_blanks(monkeypatch):
 
 
 @pytest.fixture
-async def hearing_backend(monkeypatch):
+async def hearing_backend(monkeypatch, serve):
     """A mock TTS that records the `input` it was sent."""
     heard: list[str] = []
 
@@ -37,17 +37,12 @@ async def hearing_backend(monkeypatch):
 
     app = web.Application()
     app.router.add_post("/v1/audio/speech", handler)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+    port = await serve(app)
     fake = engine.Backend(id="hear", label="Hear", port=port, default_voice="v", voices=("v",),
                           supports_speed=False, supports_emotion_tags=True, accent="#000000",
                           timeout_s=30.0)
     monkeypatch.setitem(engine.BACKENDS, "hear", fake)
     yield heard
-    await runner.cleanup()
 
 
 async def test_render_speaks_the_map_and_stores_the_written_form(isolated_paths, hearing_backend,
@@ -57,3 +52,7 @@ async def test_render_speaks_the_map_and_stores_the_written_form(isolated_paths,
     assert hearing_backend == ["Shiv-awn's build is green."]
     assert entry["text"] == "Siobhan's build is green."
     assert _db.get_render(entry["ts"])["text"] == "Siobhan's build is green."
+
+
+def test_apply_pronunciation_keeps_backslashes_in_the_spoken_form_literal():
+    assert engine.apply_pronunciation("see C", {"C": r"C:\Users\1"}) == r"see C:\Users\1"

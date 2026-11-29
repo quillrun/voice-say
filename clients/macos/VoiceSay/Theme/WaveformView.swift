@@ -32,13 +32,6 @@ enum WaveformLayout {
         let wave = sin((phase + offset) * .pi * 2)
         return 1.0 + amplitude * envelope * wave
     }
-
-    /// Gate a TimelineView tick: returns true only when `isPlaying` is true.
-    /// Extracted as a pure function so tests can verify the idle contract
-    /// without spinning up a live TimelineView.
-    nonisolated static func tickAllowed(isPlaying: Bool) -> Bool {
-        isPlaying
-    }
 }
 
 // MARK: - WaveformView
@@ -50,8 +43,6 @@ struct WaveformView: View {
     var renderedFraction: Double? = nil
     var bookmarks: [Bookmark] = []
     var bookmarkHelp: ((Bookmark) -> String)? = nil
-    var showBuffering: Bool = false
-    var height: CGFloat = 44
     /// Live-playback flag — drives TimelineView animation and bar jitter.
     /// Defaulted off so static surfaces (previews, collapsed rows) are untouched.
     var isPlaying: Bool = false
@@ -62,11 +53,9 @@ struct WaveformView: View {
     // to avoid competing with TTS renders running in the background.
     @Environment(\.scenePhase) private var scenePhase
 
-    // True when animation should fire: playing AND scene is active. The
-    // playing gate goes through the tested pure function (WaveformLayout
-    // .tickAllowed) so the production path IS the covered contract.
+    // True when animation should fire: playing AND scene is active.
     private var shouldAnimate: Bool {
-        WaveformLayout.tickAllowed(isPlaying: isPlaying) && scenePhase == .active
+        isPlaying && scenePhase == .active
     }
 
     var body: some View {
@@ -148,21 +137,13 @@ struct WaveformView: View {
                     .shadow(color: Tokens.accent.opacity(isPlaying ? 0.3 + 0.5 * level : 0),
                             radius: isPlaying ? 3 + 5 * level : 0)
                     .offset(x: geo.size.width * playedFraction - 1)
-
-                if showBuffering {
-                    HStack(spacing: Spacing.xs) {
-                        ProgressView().controlSize(.small).tint(Tokens.accent)
-                        Text("buffering…").font(.system(size: 11, design: .monospaced)).foregroundStyle(Tokens.dim)
-                    }
-                    .offset(x: min(geo.size.width - 90, geo.size.width * playedFraction + 4), y: -16)
-                }
             }
             // Glide the playhead between the player's ~4 Hz ticks while playing.
             .animation(isPlaying ? .linear(duration: 0.25) : nil, value: playedFraction)
             .contentShape(Rectangle())
             .onTapGesture { loc in onSeek(max(0, min(1, loc.x / geo.size.width))) }
         }
-        .frame(height: height)
+        .frame(height: 44)
         // The scrubber is a bare tap-Rectangle — without these it never
         // enters the accessibility tree, so VoiceOver/Switch Control users
         // could not seek at all.

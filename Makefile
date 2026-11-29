@@ -83,7 +83,7 @@ kokoro:
 	    echo "espeak-ng: this venv uses $$(brew --prefix)/lib/libespeak-ng.dylib"; \
 	fi
 
-# First render downloads the model (~690 MB) and loads it (~8 s); then sub-second.
+# First render downloads the model (about 355 MB) and loads it (~8 s). After that renders are sub-second.
 kokoro-run:
 	$(KOKORO_VENV)/bin/python -m mlx_audio.server --host 127.0.0.1 --port 8000
 

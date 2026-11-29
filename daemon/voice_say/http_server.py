@@ -50,7 +50,6 @@ import argparse
 import asyncio
 import json
 import logging
-import os
 import secrets
 import sys
 import time
@@ -68,6 +67,11 @@ from .state import State
 
 log = logging.getLogger("voice_say")
 SSE_KEEPALIVE_S = 15.0
+# A render written as JSON with every character escaped as a surrogate pair
+# (\uXXXX\uXXXX) costs 12 bytes per character, so the character check (413) is
+# the limit users hit, not the body cap.
+ESCAPED_BYTES_PER_CHAR = 12
+BODY_OVERHEAD_BYTES = 65536
 
 
 async def events_handler(request: web.Request) -> web.StreamResponse:
@@ -127,8 +131,6 @@ async def events_handler(request: web.Request) -> web.StreamResponse:
                           remote=request.remote, path=request.path,
                           ms=(time.monotonic() - t0) * 1000)
                 break
-            except asyncio.CancelledError:
-                break
     except asyncio.CancelledError:
         pass
     return resp
@@ -152,7 +154,9 @@ async def _cors_preflight(request: web.Request) -> web.Response:
 
 
 def build_app() -> web.Application:
-    app = web.Application(middlewares=[_logging_middleware, _host_guard])
+    app = web.Application(middlewares=[_logging_middleware, _host_guard],
+                          client_max_size=(config.MAX_RENDER_CHARS * ESCAPED_BYTES_PER_CHAR
+                                           + BODY_OVERHEAD_BYTES))
     r = app.router
     r.add_post("/render",                 _routes_render.render)
     r.add_post("/render_longform",        _routes_render.render_longform)
@@ -184,6 +188,7 @@ def build_app() -> web.Application:
         r.add_route("OPTIONS", "/{tail:.*}", _cors_preflight)
         app.on_response_prepare.append(_on_prepare_cors)
     app.on_startup.append(_startup)
+    app.on_shutdown.append(_close_event_streams)
     app.on_cleanup.append(_cleanup)
     return app
 
@@ -221,6 +226,10 @@ async def _startup(app: web.Application) -> None:
               progress_rows=len(state.progress),
               overlay_rows=len(state.overlays),
               stale_temps_swept=swept)
+
+
+async def _close_event_streams(app: web.Application) -> None:
+    app[STATE_KEY].close_event_streams()
 
 
 async def _cleanup(app: web.Application) -> None:

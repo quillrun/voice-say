@@ -10,12 +10,13 @@ mocking ffmpeg's PCM math would prove nothing. ffmpeg/ffprobe are at
 /opt/homebrew/bin.
 
 Run:
-  cd system/services/voice-say
+  cd system/services/voice-say/daemon
   .venv/bin/pytest -v tests/test_render_longform.py
 """
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 import shutil
 import struct
@@ -64,7 +65,7 @@ MULTI_PARA_TEXT = "\n\n".join(_para(x) for x in ("alpha", "bravo", "charlie"))
 
 
 @pytest.fixture
-async def mock_tts():
+async def mock_tts(serve):
     """A real aiohttp server pretending to be a TTS backend. Echoes a valid
     24 kHz mono WAV regardless of input. Returns the URL prefix."""
     app = web.Application()
@@ -79,30 +80,18 @@ async def mock_tts():
         return web.Response(body=FAKE_WAV, content_type="audio/wav")
 
     app.router.add_post("/v1/audio/speech", handler)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+    port = await serve(app)
     yield f"http://127.0.0.1:{port}"
-    await runner.cleanup()
 
 
 @pytest.fixture
-def mock_backend(monkeypatch, mock_tts):
+def mock_backend(monkeypatch, mock_tts, make_backend):
     """Pin a synthetic single-entry catalog pointed at the mock TTS.
-    Deliberately not the shipped tts-local entries: their whole-module
-    longform_chunk_max (12500) would collapse the multi-paragraph fixtures
-    here to one chunk, and these tests exercise the daemon-level chunk +
-    concat path under the global LONGFORM_CHUNK_MAX."""
-    fake = engine.Backend(
-        id="test-lf", label="TestLF", port=int(mock_tts.split(":")[-1]),
-        default_voice="af_alloy", voices=("af_alloy",),
-        supports_speed=False,
-        supports_emotion_tags=False,
-        accent="#888888", timeout_s=60.0,
-        output_format="mp3",
-    )
+    A catalog entry with a large longform_chunk_max would fold the
+    multi-paragraph fixtures here into one chunk, and these tests exercise
+    the daemon-level chunk + concat path under the global LONGFORM_CHUNK_MAX."""
+    fake = make_backend("test-lf", port=int(mock_tts.split(":")[-1]),
+                        supports_emotion_tags=False, output_format="mp3")
     monkeypatch.setattr(engine, "BACKENDS", {"test-lf": fake})
     return fake
 
@@ -193,17 +182,16 @@ async def test_render_longform_cleans_up_temp_wavs(isolated_paths, mock_backend,
     assert leftover_wavs == [], f"temp chunk WAVs not cleaned: {leftover_wavs}"
 
 
-async def test_render_longform_serial_semaphore_is_private(isolated_paths, mock_backend):
+async def test_render_longform_serial_semaphore_is_private(isolated_paths, mock_backend, serve):
     """Trap 1: chunks render strictly one-at-a-time. We instrument the
     mock to track concurrent in-flight requests; max concurrency must be 1
-    even though BACKEND_CONCURRENCY is 2."""
+    even with several chunks queued."""
     state = {"inflight": 0, "max": 0}
 
     # Re-point the test backend at a fresh server that records concurrency.
     app = web.Application()
 
     async def handler(request: web.Request) -> web.Response:
-        import asyncio
         body = await request.json()
         state["inflight"] += 1
         state["max"] = max(state["max"], state["inflight"])
@@ -214,27 +202,14 @@ async def test_render_longform_serial_semaphore_is_private(isolated_paths, mock_
         return web.Response(body=FAKE_WAV, content_type="audio/wav")
 
     app.router.add_post("/v1/audio/speech", handler)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+    port = await serve(app)
     try:
         real = engine.BACKENDS["test-lf"]
-        fake = engine.Backend(
-            id=real.id, label=real.label, port=port,
-            default_voice=real.default_voice, voices=real.voices,
-            supports_speed=real.supports_speed,
-            supports_emotion_tags=real.supports_emotion_tags,
-            accent=real.accent, timeout_s=real.timeout_s,
-            output_format=real.output_format,
-        )
-        engine.BACKENDS["test-lf"] = fake
+        engine.BACKENDS["test-lf"] = dataclasses.replace(real, port=port)
         assert len(engine.chunk_text(MULTI_PARA_TEXT)) >= 3
         await engine.render_longform(MULTI_PARA_TEXT, backend_id="test-lf")
     finally:
         engine.BACKENDS["test-lf"] = real
-        await runner.cleanup()
 
     assert state["max"] == 1, f"longform ran chunks in parallel (max={state['max']})"
 
@@ -246,7 +221,7 @@ async def test_render_longform_empty_text_raises(isolated_paths, mock_backend):
 
 
 async def test_render_lock_serializes_concurrent_renders(isolated_paths, mock_backend):
-    """Global single-flight (engine._render_lock): two render_longform calls
+    """Global single-flight (engine._GATE): two render_longform calls
     fired CONCURRENTLY never overlap — one episode runs start→complete before
     the other's episode_start fires. Without the lock the two episodes' SSE
     events would interleave (both episode_start near-simultaneously). This is

@@ -81,9 +81,8 @@ struct BookmarkMarker: View {
 /// markers transitively through WaveformView, not directly. BookmarkPip's sole
 /// caller is CommitRow.swift.)
 struct BookmarkPip: View {
-    var height: CGFloat = 10
     var body: some View {
-        Rectangle().fill(Tokens.warn).frame(width: 3, height: height)
+        Rectangle().fill(Tokens.warn).frame(width: 3, height: 10)
     }
 }
 

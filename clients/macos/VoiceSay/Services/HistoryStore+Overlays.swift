@@ -16,6 +16,12 @@ extension HistoryStore {
     /// PLAYBACK completion instead — see `hasFinishedPlayback`.
     func isComplete(_ e: VoiceEntry) -> Bool { !e.isResumableDraft }
 
+    /// Entries that are neither trashed nor a resumable draft: what the list,
+    /// the counts and the series views are built from.
+    var liveCompleteEntries: [VoiceEntry] {
+        entries.filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) }
+    }
+
     /// True when the user has played this render through to the end — the
     /// daemon's `progress.completed` (played_s >= duration). DISTINCT from
     /// `isComplete` (fully RENDERED): a freshly-rendered, unplayed clip is

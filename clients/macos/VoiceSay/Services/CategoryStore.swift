@@ -93,7 +93,7 @@ final class CategoryStore {
         for b in builtins + retired {
             tokens.insert(b.id)
             if let t = b.tag { tokens.insert(t) }
-            tokens.insert(normalizedTag(b.name))
+            tokens.insert(TagText.sanitized(b.name))
         }
         return tokens
     }()
@@ -103,7 +103,7 @@ final class CategoryStore {
     private static func collidesWithBuiltin(_ category: Category) -> Bool {
         if builtinReservedTokens.contains(category.id) { return true }
         if let t = category.tag, builtinReservedTokens.contains(t) { return true }
-        return builtinReservedTokens.contains(normalizedTag(category.name))
+        return builtinReservedTokens.contains(TagText.sanitized(category.name))
     }
 
     /// `defaults` is injectable so tests can pass a throwaway suite; the app
@@ -140,11 +140,6 @@ final class CategoryStore {
         CodableDefaults.save(categories, key: Self.defaultsName, to: defaults)
     }
 
-
-    /// Normalize a display name to the canonical backing-tag form via the
-    /// shared sanitizer (so a category's tag dedupes the same way tags do).
-    static func normalizedTag(_ name: String) -> String { TagText.sanitized(name) }
-
     /// Create a category from a display name. Returns the existing one if a
     /// category with the same backing tag is already present (idempotent),
     /// or nil if the name is empty. A name that normalizes to a reserved
@@ -155,7 +150,7 @@ final class CategoryStore {
     func addCategory(name: String) -> Category? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let tag = Self.normalizedTag(trimmed)
+        let tag = TagText.sanitized(trimmed)
         guard !tag.isEmpty else { return nil }
         // Reserved-token collision: never append. A reserved token is either a
         // live built-in's id/tag/normalized-name OR a retired token (e.g.
@@ -164,7 +159,7 @@ final class CategoryStore {
         // would fail and fall through to spawn a phantom "draft" row.
         if Self.builtinReservedTokens.contains(tag) {
             return Self.builtins.first(where: {
-                $0.id == tag || $0.tag == tag || Self.normalizedTag($0.name) == tag
+                $0.id == tag || $0.tag == tag || TagText.sanitized($0.name) == tag
             })
         }
         if let existing = categories.first(where: { $0.tag == tag }) { return existing }
@@ -199,7 +194,7 @@ final class CategoryStore {
         // Protect built-ins — their names are owned by the app.
         guard !Self.builtins.contains(where: { $0.id == id }) else { return false }
         // Reject a name that normalizes to any reserved/built-in token.
-        let normalized = Self.normalizedTag(trimmed)
+        let normalized = TagText.sanitized(trimmed)
         guard !normalized.isEmpty else { return false }
         guard !Self.builtinReservedTokens.contains(normalized) else { return false }
         // Apply.

@@ -32,7 +32,6 @@ async def _worker(gate, key, state, hold=0.05):
 def test_concurrency_key_collapses_local_and_keys_remote():
     for host in ("127.0.0.1", "localhost", "::1", "0.0.0.0", "LOCALHOST"):
         assert _concurrency_key(_backend(host)) == "__local__"
-    assert _concurrency_key(None) == "__local__"
     assert _concurrency_key(_backend("studio.local", "remote-gpu")) == "remote-gpu"
     assert _concurrency_key(_backend("192.168.1.20", "remote-gpu")) == "remote-gpu"
 
@@ -175,7 +174,7 @@ async def test_bad_input_fails_without_waiting_for_the_queue(engine_stubs):
                 engine.render_longform("", backend_id="t"), timeout=0.5)
 
 
-async def test_a_hung_up_client_reads_as_gone(isolated_paths):
+async def test_a_hung_up_client_reads_as_gone(isolated_paths, serve):
     """The route's probe sees a disconnect: aiohttp drops request.transport
     once the client hangs up. Production runs with handler_cancellation off
     (web.run_app's default; TestServer turns it on), so the handler survives
@@ -196,23 +195,16 @@ async def test_a_hung_up_client_reads_as_gone(isolated_paths):
 
     app = web.Application()
     app.router.add_get("/slow", handler)
-    runner = web.AppRunner(app, handler_cancellation=False)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
-    try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        writer.write(b"GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-        await writer.drain()
-        await entered.wait()
-        writer.close()                         # the client hangs up
-        await writer.wait_closed()
-        await asyncio.sleep(0.05)
-        release.set()
-        await asyncio.sleep(0.05)
-    finally:
-        await runner.cleanup()
+    port = await serve(app, handler_cancellation=False)
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(b"GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    await writer.drain()
+    await entered.wait()
+    writer.close()                         # the client hangs up
+    await writer.wait_closed()
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.sleep(0.05)
     assert seen == [False, True]
 
 

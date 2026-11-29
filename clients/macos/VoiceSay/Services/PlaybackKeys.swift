@@ -165,19 +165,9 @@ final class PlaybackKeys {
     @discardableResult
     func perform(_ action: Action) -> Bool {
         guard let player else { return false }
-        if player.streamMode {
-            guard Self.actsOnStream(action) else { return false }
-            switch action {
-            case .toggle: player.togglePlay()
-            case .back: player.skip(by: -Self.backS)
-            case .forward: player.skip(by: Self.forwardS)
-            case .slower: player.bumpSpeed(-1)
-            case .faster: player.bumpSpeed(+1)
-            case .previous, .next, .bookmark: break
-            }
-            return true
-        }
-        guard let entry = player.activeEntry else { return false }
+        if player.streamMode && !Self.actsOnStream(action) { return false }
+        let entry = player.activeEntry
+        guard player.streamMode || entry != nil else { return false }
         switch action {
         case .toggle: player.togglePlay()
         case .back: player.skip(by: -Self.backS)
@@ -185,13 +175,13 @@ final class PlaybackKeys {
         case .slower: player.bumpSpeed(-1)
         case .faster: player.bumpSpeed(+1)
         case .previous, .next:
-            guard let target = store?.playableNeighbor(of: entry.id,
-                                                       direction: action == .next ? 1 : -1)
+            guard let entry, let target = store?.playableNeighbor(of: entry.id,
+                                                                  direction: action == .next ? 1 : -1)
             else { return true }
             player.play(target)
             store?.markSeenIfNew(target.id)
         case .bookmark:
-            guard player.duration > 0 else { return true }
+            guard let entry, player.duration > 0 else { return true }
             store?.addBookmark(entry, position: min(1, player.currentTime / player.duration), note: "")
         }
         return true

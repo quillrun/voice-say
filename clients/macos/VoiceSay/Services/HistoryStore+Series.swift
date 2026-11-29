@@ -15,9 +15,8 @@ extension HistoryStore {
     /// nil when `e` is in no series, is the last, or the rest have no audio.
     func nextInSeries(after e: VoiceEntry) -> VoiceEntry? {
         guard let name = e.overlay?.series?.lowercased(), !name.isEmpty else { return nil }
-        let episodes = entries
-            .filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0)
-                      && $0.overlay?.series?.lowercased() == name }
+        let episodes = liveCompleteEntries
+            .filter { $0.overlay?.series?.lowercased() == name }
             .sorted(by: Self.seriesOrder)
         return Self.next(after: e.id, in: episodes) { $0.resolvedAudioURL() != nil }
     }
@@ -40,7 +39,7 @@ extension HistoryStore {
     /// Continue listening: the most recently played entry that was started
     /// but not finished (nil when there is none).
     var continueEntry: VoiceEntry? {
-        Self.continueCandidate(entries.filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) })
+        Self.continueCandidate(liveCompleteEntries)
     }
 
     nonisolated static func continueCandidate(_ es: [VoiceEntry]) -> VoiceEntry? {

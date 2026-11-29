@@ -140,12 +140,7 @@ final class HistoryStore {
         let listReplaced = bookmarksFilter || kindFilter == CategoryStore.renderingKind
         if listReplaced || Self.jumpNeedsFilterClear(targetID: entryID, filteredIDs: filtered.map(\.id)) {
             query = ""
-            tagFilter = nil
-            categoryTag = nil
-            starredFilter = false
-            bookmarksFilter = false
-            kindFilter = nil
-            seriesFilter = nil
+            clearLibraryFilters()
         }
         if listReplaced {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.activate(entryID) }
@@ -231,13 +226,13 @@ final class HistoryStore {
 
     /// AudioPlayer reference, injected so the SSE apply loop can drive the
     /// streaming queue (startStreaming / enqueueChunk / markStreamComplete).
-    /// Weak: the player is a long-lived @StateObject owned by the app.
+    /// Weak: the player is a long-lived @State object owned by the app.
     @ObservationIgnored weak var audioPlayer: AudioPlayer?
 
     /// UIRouter reference, injected the same way as `audioPlayer` so the SSE
     /// apply loop can land the user on the streaming reader the moment an
     /// episode is born (episode_start) and swap to the finished row's reader on
-    /// completion. Weak: the router is a long-lived @StateObject owned by the app.
+    /// completion. Weak: the router is a long-lived @State object owned by the app.
     @ObservationIgnored weak var router: UIRouter?
 
     /// Episode lifecycle the render queue needs: this app's own episode_start,
@@ -321,16 +316,10 @@ final class HistoryStore {
                     entries[idx] = entries[idx].withOverlay(ov)
                 }
             }
-            recomputeTotals()
             rebuildOverlayMirrors()
+            recomputeTotals()
             VoiceEntry.forgetMissingAudio()
-            // Drop New-inbox ids only when CONFIRMED deleted — present before
-            // the fetch but absent from the fresh payload (e.g. a row another
-            // client merged into another and deleted). A degenerate
-            // empty payload (daemon mid-restart) prunes nothing.
-            let pruned = Self.prunedNewIDs(newIDs, preFetch: preFetch,
-                                           fetched: Set(entries.map(\.ts)))
-            if pruned != newIDs { newIDs = pruned; persistNewIDs() }
+            pruneConfirmedDeletedNewIDs(preFetch: preFetch)
             lastError = nil
         } catch {
             lastError = "\(Self.fetchErrorPrefix) \(error.localizedDescription) — \(DaemonController.startHint)"
@@ -347,6 +336,13 @@ final class HistoryStore {
                                          fetched: Set<String>) -> Set<String> {
         guard !fetched.isEmpty else { return newIDs }
         return newIDs.subtracting(preFetch.subtracting(fetched))
+    }
+
+    private func pruneConfirmedDeletedNewIDs(preFetch: Set<String>) {
+        let pruned = Self.prunedNewIDs(newIDs, preFetch: preFetch, fetched: Set(entries.map(\.ts)))
+        guard pruned != newIDs else { return }
+        newIDs = pruned
+        persistNewIDs()
     }
 
     /// Settle stashed out-of-order overlays after a /history fetch. A stash
@@ -449,14 +445,10 @@ final class HistoryStore {
                 if let p = snap.progress[e.ts] { copy.progress = p }
                 return copy
             }
-            recomputeTotals()
             rebuildOverlayMirrors()
+            recomputeTotals()
             VoiceEntry.forgetMissingAudio()
-            // Same confirmed-deleted New-inbox prune as load() — the SSE
-            // snapshot is the other full-list reconcile path.
-            let pruned = Self.prunedNewIDs(newIDs, preFetch: preSnapshot,
-                                           fetched: Set(entries.map(\.ts)))
-            if pruned != newIDs { newIDs = pruned; persistNewIDs() }
+            pruneConfirmedDeletedNewIDs(preFetch: preSnapshot)
         case .render(let r):
             if let idx = entries.firstIndex(where: { $0.ts == r.ts }) {
                 // Preserve overlay/progress on update — render events
@@ -511,7 +503,7 @@ final class HistoryStore {
             // tell AudioPlayer to pause so we don't double-play. Our own
             // announces echo back here; ignore them.
             if pb.source != "voicesay" {
-                NotificationCenter.default.post(name: .playbackTakenByOther, object: nil)
+                audioPlayer?.stop()
             }
         case .episodeStart(let ev):
             // A new streaming episode began. Build the provisional model and
@@ -565,7 +557,7 @@ final class HistoryStore {
             // Append the chunk and feed it to the player's queue. Ignore
             // chunks for a stale episode (id mismatch).
             guard let ep = streamingEpisode, ep.id == ev.episode_id else { break }
-            ep.chunks.append(StreamChunk(seq: ev.seq, path: ev.chunk_path,
+            ep.chunks.append(StreamChunk(seq: ev.seq,
                                          durationS: ev.chunk_duration_s,
                                          cumulativeChars: ev.rendered_chars ?? ep.renderedChars))
             ep.renderHeadS = ev.cumulative_audio_s
@@ -697,7 +689,7 @@ final class HistoryStore {
     func recomputeTotals() {
         // Exclude soft-deleted entries too (matches recomputeLiveCounts + the
         // History view), so deleting a render drops it from the header totals.
-        let counted = entries.filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) }
+        let counted = liveCompleteEntries
         totalDurationS = counted.reduce(0) { $0 + Int($1.bestDurationS()) }
         totalBytes = counted.reduce(0) { $0 + $1.bytes }
         totalChars = counted.reduce(0) { $0 + $1.chars }
@@ -705,9 +697,7 @@ final class HistoryStore {
 
     func recomputeLiveCounts() {
         // Exclude not-fully-rendered drafts: they don't count as renders.
-        let liveKeys = Set(entries
-            .filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) }
-            .map { tagKey(for: $0) })
+        let liveKeys = Set(liveCompleteEntries.map { tagKey(for: $0) })
         liveRenderCount = liveKeys.count
         liveStarredCount = starred.intersection(liveKeys).count
         var bm = 0

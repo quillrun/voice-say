@@ -31,14 +31,10 @@ final class DeclaredTagsStore {
         CodableDefaults.save(declared, key: defaultsName, to: defaults)
     }
 
-    /// Canonical tag form — shared sanitizer (trim/lower/hyphenate + strip
-    /// punctuation + collapse hyphens). One source so dedupe is consistent.
-    static func normalized(_ raw: String) -> String { TagText.sanitized(raw) }
-
     /// Declare a tag. Returns the normalized tag, or nil if empty/dupe-noop.
     @discardableResult
     func add(_ raw: String) -> String? {
-        let tag = Self.normalized(raw)
+        let tag = TagText.sanitized(raw)
         guard !tag.isEmpty else { return nil }
         if !declared.contains(tag) {
             declared.append(tag)

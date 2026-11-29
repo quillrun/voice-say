@@ -1,8 +1,8 @@
-// TestSupport — shared fixtures/helpers previously hand-rolled per test file:
-// the daemon-shaped VoiceEntry JSON fixture (3 copies) and the unique
-// UserDefaults-suite helper (4 copies).
+// TestSupport — shared fixtures: VoiceEntry decode, daemon event decode,
+// UserDefaults suite, temp folder, socket path.
 
 import Foundation
+import Testing
 @testable import VoiceSay
 
 enum TestSupport {
@@ -25,6 +25,17 @@ enum TestSupport {
     static func socketPath() -> String {
         (NSTemporaryDirectory() as NSString)
             .appendingPathComponent("vs-test-\(getpid())-\(UInt32.random(in: 0...UInt32.max)).sock")
+    }
+
+    static func tempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voicesay-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func event(_ name: String, _ json: String) throws -> DaemonEvent {
+        try #require(EventStreamReader.decodeEvent(name: name, data: json))
     }
 
     /// Decode a minimal daemon-shaped VoiceEntry — the SAME decode path

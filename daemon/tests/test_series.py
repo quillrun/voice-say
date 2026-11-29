@@ -6,16 +6,9 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
 
 from voice_say import _db, engine
-from voice_say.http_server import STATE_KEY, build_app
-
-
-@pytest.fixture
-async def client(isolated_paths):
-    async with TestClient(TestServer(build_app())) as cli:
-        yield cli
+from voice_say.http_server import STATE_KEY
 
 
 def _row(cli, ts: str) -> None:

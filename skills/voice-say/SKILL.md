@@ -40,7 +40,7 @@ voice-say search --json "bridge"                # full-text over transcripts
 voice-say tags                                   # tags in use
 voice-say voices <backend>                       # voices of one backend
 voice-say set <id> --title "New title"           # also --star, --tag, --series, --episode
-voice-say set <id> --delete                      # soft-delete; the file goes to the Trash
+voice-say set <id> --delete                      # soft-delete, and the file goes to the Trash (needs a `trash` command on PATH, else it is kept)
 ```
 
 `<id>` is the `id` from `render --json` or the `ts` field of `history` /

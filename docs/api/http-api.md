@@ -17,14 +17,15 @@ flowchart LR
 
 - **Base URL:** `http://127.0.0.1:8890` (configurable via `daemon_port`).
 - **Content type:** request and response bodies are JSON unless noted (audio is binary; `/events` is an event stream).
-- **Error envelope:** every non-2xx response uses one shape:
+- **Error envelope:** every error from a documented route uses one shape:
 
   ```json
   { "error": "<stage>", "message": "<human-readable detail>" }
   ```
 
-  `error` is a short machine-readable stage/category; `message` is descriptive text.
-- **Host guard:** any request whose `Host` is not loopback or a Tailscale address/name, and any POST whose `Origin` is not loopback, the request's own host or `cors_origins`, gets `403 {"error": "forbidden"}`. Clients that send no `Origin` (the CLI, the app, curl) are unaffected. See [security](../internals/security.md).
+  `error` is a short machine-readable stage/category; `message` is descriptive text. A path or method the daemon does not serve gets aiohttp's plain-text `404: Not Found` or `405: Method Not Allowed` instead.
+- **Body size:** a request body over the daemon's size limit is rejected with `413`.
+- **Host guard:** any request whose `Host` is not loopback or a Tailscale address/name, and any POST whose `Origin` is not loopback, the request's own host or `cors_origins`, gets `403 {"error": "forbidden", "message": "<why>"}`. Clients that send no `Origin` (the CLI, the app, curl) are unaffected. See [security](../internals/security.md).
 - **Identity:** a render's `ts` (ISO-8601 UTC timestamp, e.g. `2026-05-29T10:15:30.123456Z`) is the primary key. It addresses the audio (`/audio/{ts}`), playback progress (`/progress/{ts}`), and overlays (`/overlays/{ts}`).
 
 ## Endpoint summary
@@ -99,11 +100,11 @@ The returned **entry dict** is the same JSON shape stored in the `renders` table
   "speed": 1.0,
   "format": "wav",
   "chars": 21,
-  "words": 4,
+  "words": 3,
   "duration_s": 1.5,
   "bytes": 72044,
   "archive_name": "voice-hello-from-voice-say-20260529-101530-a3f9.wav",
-  "archive_path": "./data/voice-archive/2026/05/voice-hello-from-voice-say-20260529-101530-a3f9.wav",
+  "archive_path": "~/.local/share/voice-say/voice-archive/2026/05/voice-hello-from-voice-say-20260529-101530-a3f9.wav",
   "text": "Hello from voice-say.",
   "tags": ["briefing"]
 }
@@ -111,7 +112,7 @@ The returned **entry dict** is the same JSON shape stored in the `renders` table
 
 - `kind` is `"say"` for short renders (`chars <= say_threshold_chars`) and `"render"` otherwise.
 - `archive_name` is `voice-<first words>-<YYYYMMDD-HHMMSS UTC>-<4 hex>.<format>`; `format` is the backend's `output_format` (`wav` for `kokoro`).
-- `archive_path` is a path on the daemon host (shown here generically as `./data/...`).
+- `archive_path` is a path on the daemon host (shown here with the default `data_root`, `~/.local/share/voice-say`).
 - `text` is the full transcript as rendered, stored in the `renders` row (and indexed by FTS5 for `/search`): verbatim, except that emotion tags are removed for a backend without `supports_emotion_tags`.
 - `duration_s` is probed from the rendered audio at render time (`0.0` if it could not be probed).
 
@@ -121,7 +122,7 @@ The returned **entry dict** is the same JSON shape stored in the `renders` table
 |---|---|---|
 | 200 | Render succeeded | — |
 | 400 | Missing/empty `text`, malformed JSON, unknown `backend`, bad field type, or a rejected tag (closed-vocab mode only) | `request` |
-| 502 | Upstream speech backend failed (network error, non-200, empty audio) | `tts` |
+| 502 | Upstream speech backend failed (network error, non-200, empty audio). A backend that has never answered fails at once, with a hint to start it, instead of after the retries | `tts` |
 | 500 | Local filesystem failure (archive / database write) or unexpected error | `archive` / `db` / `internal` |
 
 The daemon maps the render pipeline's failure **stage** to the HTTP status: `tts` → 502, `request` (bad input, including a rejected tag in closed-vocab mode) → 400, and the local stages (`archive`, `db`) → 500. Clients (e.g. the CLI) translate these into their own exit codes.
@@ -151,9 +152,14 @@ results into a **single** mp3 plus **one** `renders` row — the same atomic con
 Whatever the mode, the output always lands as a single concatenated mp3 and one
 `renders` row; `mode` only changes whether per-chunk SSE events are emitted along the
 way. A `200` response carries the canonical entry dict (identical shape to `/render`).
+Text that splits into more than `longform_max_chunks` (default 40) chunks is rejected
+with `400` (`error: "request"`) before anything renders. See
+[configuration](../setup/configuration.md).
 
 **Seam silence.** Each chunk's leading and trailing silence is trimmed to a uniform
 ~210 ms pause at every seam between chunks, so stacked dead-air gaps don't accumulate.
+In the archived file each seam is then padded with room tone up to 0.53 s, the length
+of a paragraph break in the voice.
 The **final** chunk is the exception: its natural trailing tail is preserved (trailing
 silence is left untrimmed) so the last word's soft decay isn't clipped — without this,
 the very last word would sound cut off. The exception applies in both modes (the
@@ -197,10 +203,9 @@ curl -sS -X POST http://127.0.0.1:8890/render_longform \
 ## POST /episode/resume
 
 Continue a **save-and-stop draft** (a row finalized early via
-`POST /episode/{id}/finalize`) into one new merged render. The daemon re-chunks the
-draft's stored `resume_full_text`, **skips** every chunk whose cumulative end is at or
-before `resume_char_offset` (the boundary is a clean chunk seam), renders **only** the
-remainder, then concatenates `[draft mp3 + new chunks]` into **one** new canonical
+`POST /episode/{id}/finalize`) into one new merged render. The daemon chunks only the
+not-yet-rendered tail of the draft's stored `resume_full_text` (from
+`resume_char_offset`, a clean chunk seam), renders **only** that tail, then concatenates `[draft mp3 + new chunks]` into **one** new canonical
 `renders` row — and supersedes the draft (its overlay is soft-deleted, `deleted=true`,
 so the app shows only the live continuation). The new row's audio is a strict superset
 of the draft's.
@@ -232,7 +237,7 @@ The canonical **entry dict** for the new merged row (identical shape to `/render
 | Status | When | `error` value |
 |---|---|---|
 | 200 | Resume completed; the merged canonical row was committed | — |
-| 400 | Missing/empty `from_ts`; the `ts` is unknown; or the row is **not a resumable draft** (`resume_full_text` is NULL) | `request` |
+| 400 | Missing/empty `from_ts`; the `ts` is unknown; the row is **not a resumable draft** (`resume_full_text` is NULL), the draft was superseded or deleted, or nothing is left to render (draft already complete) | `request` |
 | 409 | A resume of the **same** draft is already in flight — double-click / retry guard; only one in-flight resume per draft is allowed | `conflict` |
 | 502 | Upstream speech backend failed while rendering the remainder | `tts` |
 | 500 | Local filesystem / database failure (e.g. the draft mp3 is missing) or unexpected error | `archive` / `db` / `internal` |
@@ -279,13 +284,13 @@ curl -sS 'http://127.0.0.1:8890/history?limit=20'
 
 ## GET /search
 
-Full-text search over render transcripts, newest first. Runs an FTS5 query against the `renders_fts` virtual table (which indexes each render's full `text`).
+Full-text search over render transcripts, newest first. Looks the words up in the `renders_fts` FTS5 virtual table (which indexes each render's full `text`).
 
 ### Query parameters
 
 | Name | Type | Default | Notes |
 |---|---|---|---|
-| `q` | string | — | The FTS5 search query. Empty/missing `q` returns no entries. |
+| `q` | string | — | Words to find. Every word must appear (AND). No OR/NOT, prefix `*` or phrase syntax. Empty/missing `q` returns no entries. A NUL byte in `q` returns `400` (`error: "request"`). |
 | `limit` | int | `50` | Clamped to `[1, 5000]`. Non-numeric values fall back to the default. |
 
 ### Response — `200 OK`
@@ -320,8 +325,8 @@ The settings a client needs to render the UI consistently: thresholds and the ba
   "default_backend": "kokoro",
   "default_voice": null,
   "allowed_tags": [],
-  "archive_root": "./data/voice-archive",
-  "db_path": "./data/voice.db",
+  "archive_root": "~/.local/share/voice-say/voice-archive",
+  "db_path": "~/.local/share/voice-say/voice.db",
   "backends": [
     {
       "id": "kokoro",
@@ -382,7 +387,7 @@ Returns the same body as `GET /config` (reflecting the freshly reloaded values),
   "default_backend": "kokoro",
   "default_voice": "default",
   "allowed_tags": [],
-  "archive_root": "./data/voice-archive",
+  "archive_root": "~/.local/share/voice-say/voice-archive",
   "backends": [ ... ],
   "warnings": ["VOICE_SAY_DEFAULT_VOICE env var shadows the written value until it is unset"]
 }
@@ -393,7 +398,7 @@ Returns the same body as `GET /config` (reflecting the freshly reloaded values),
 | Status | When | `error` value |
 |---|---|---|
 | 200 | At least one writable key was applied and persisted | — |
-| 400 | Unknown `default_backend`, a non-string `default_voice`, an invalid `say_threshold_chars` (non-integer or negative), malformed JSON, or **no writable key present** | `request` |
+| 400 | Unknown `default_backend`, a non-string `default_voice`, an invalid `say_threshold_chars` (non-integer, negative or a non-finite number), malformed JSON, or **no writable key present** | `request` |
 | 409 | The existing `config.local.toml` cannot be parsed, so it is left as it is | `config` |
 | 500 | The config file could not be written | `config` |
 
@@ -436,6 +441,8 @@ Event types:
 | `episode_start` | A streaming longform episode began (no renders row yet; carries the chunked transcript, a predicted total, `prefix_audio_s` — the draft prefix's audio seconds on a resume, `0.0` on a fresh render — and, when set, the row-to-be's `title` / `series` / `episode`: the request's on `/render_longform`, the draft's on `/episode/resume`). |
 | `chunk_ready` | A chunk of a streaming episode finished (carries the cumulative render-head offset). |
 | `episode_complete` | A streaming episode finished and its canonical renders row was committed. |
+| `reloaded` | The daemon re-read its cache from the store (after `POST /reload`). Carries the `history`, `progress` and `overlays` counts. |
+| `snapshot` | Full state dump (`history`, `progress`, `overlays`, `instance_id`). Sent first when a reconnecting client's `Last-Event-ID` is no longer in the ring buffer or the daemon restarted. |
 | `episode_cancelled` / `episode_error` | Terminal episode states (cancel / failure). On failure the finished chunks are saved: `episode_error.saved_ts` names the row (`partial: true` = a resumable draft tagged `draft`; `null` when nothing had finished). The failed POST's error body carries the same `saved_ts` / `partial`. |
 
 The `episode_*` and `chunk_ready` events are **ephemeral** and appear only during a
@@ -555,7 +562,7 @@ Update playback progress. Fields not sent inherit from the previous row (latest-
 
 ### Status codes
 
-`200` on success; `400` (`error: "request"`) for a missing `played_s` or a negative value.
+`200` on success; `400` (`error: "request"`) for a missing `played_s` or a negative value; `404` (`error: "not_found"`) when no render has that `ts`.
 
 ### curl
 
@@ -615,7 +622,7 @@ Update overlays. Send the whole overlay; fields you omit inherit the previous va
 
 ### Status codes
 
-`200` on success; `400` (`error: "request"`) if a field is malformed or (in closed-vocab mode) a newly added tag is not canonical.
+`200` on success; `400` (`error: "request"`) if a field is malformed or (in closed-vocab mode) a newly added tag is not canonical; `404` (`error: "not_found"`) when no render has that `ts`.
 
 ### curl
 
@@ -665,13 +672,14 @@ Liveness and version. Add `?deep=1` to also probe each speech backend (a few sho
 {
   "status": "ok",
   "version": "x.y.z",
-  "db_path": "./data/voice.db",
-  "archive_root": "./data/voice-archive",
-  "queue": { "waiting": 0, "episode_running_s": null }
+  "db_path": "~/.local/share/voice-say/voice.db",
+  "archive_root": "~/.local/share/voice-say/voice-archive",
+  "queue": { "waiting": 0, "episode_running_s": null },
+  "alignment": { "on": true, "running": null, "waiting": 0 }
 }
 ```
 
-`queue.waiting` counts renders waiting for their turn; `queue.episode_running_s` is how long the running longform episode has been going (`null` when none).
+`queue.waiting` counts renders waiting for their turn. `queue.episode_running_s` is how long the running longform episode has been going (`null` when none). `alignment.on` says whether read-along alignment is enabled, `alignment.running` is the audio file being aligned (`null` when idle) and `alignment.waiting` counts the queue.
 
 With `?deep=1`, a `backends` map is added (`up` / `down` per backend id):
 
@@ -758,7 +766,7 @@ curl -sS -X POST http://127.0.0.1:8890/reload
 
 ### POST /backends/{backend_id}/restart
 
-Restart the backend's launchd service from the catalog entry's `service` (`{"kind": "launchd", "label": "…"}`) with `launchctl kickstart -k`, then wait up to a few seconds for it to answer. Only a catalog id is accepted, never a free label. It is for a client that can reach the daemon but cannot run `launchctl` itself.
+Restart the backend's launchd service from the catalog entry's `service` (`{"kind": "launchd", "label": "…"}`) with `launchctl kickstart -k`, then wait up to 30 s for it to answer. Only a catalog id is accepted, never a free label. It is for a client that can reach the daemon but cannot run `launchctl` itself.
 
 | Status | When |
 |---|---|

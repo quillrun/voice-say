@@ -9,16 +9,9 @@ import Testing
 @Suite("Archive lookup cache")
 struct ArchiveLookupTests {
 
-    private func tempDir() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("archive-lookup-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
     @Test("a cached file moved out of the archive (Trash) no longer resolves; one moved within it is found again")
     func trashedHitIsEvicted() throws {
-        let root = try tempDir(), trash = try tempDir()
+        let root = try TestSupport.tempDir(), trash = try TestSupport.tempDir()
         defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: trash) }
         let name = "voice-\(UUID().uuidString).mp3"
         let sub = root.appendingPathComponent("2026/10", isDirectory: true)
@@ -40,7 +33,7 @@ struct ArchiveLookupTests {
 
     @Test("a miss is remembered (no re-walk) until the list reloads or the retry time passes")
     func missIsCached() throws {
-        let root = try tempDir()
+        let root = try TestSupport.tempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let name = "voice-\(UUID().uuidString).mp3"
         let t0 = Date()

@@ -3,8 +3,9 @@
 // AudioPlayer so a short preview never disturbs the main playback/streaming
 // queue (macOS allows concurrent AVAudioPlayers; no shared audio session).
 //
-// Plays a FIXED per-voice clip from disk (VoiceMeta.sampleURL: the .app's
-// bundled samples first, then <archive_root>/_samples/<voice>.mp3);
+// Plays a FIXED clip from disk (VoiceMeta.sampleURL(backend:): the .app's
+// bundled samples first, then <archive_root>/_samples), tracked by backend +
+// voice so the same voice id on two backends plays as two clips;
 // `progress` drives the card's mini-waveform fill, `remainingS` the countdown.
 
 import Foundation
@@ -14,6 +15,7 @@ import AVFoundation
 @MainActor
 @Observable
 final class SamplePreviewPlayer {
+    var playingBackend: String? = nil
     var playingVoice: String? = nil
     var progress: Double = 0      // 0…1 of the sample clip
     var remainingS: Double = 0    // seconds left in the clip
@@ -21,11 +23,12 @@ final class SamplePreviewPlayer {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var timer: Timer?
 
-    func play(url: URL, voice: String) {
+    func play(url: URL, backend: String, voice: String) {
         stop()
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
         player = p
         p.play()
+        playingBackend = backend
         playingVoice = voice
         progress = 0
         remainingS = p.duration
@@ -39,9 +42,14 @@ final class SamplePreviewPlayer {
         }
     }
 
+    func isPlaying(backend: String, voice: String) -> Bool {
+        playingBackend == backend && playingVoice == voice
+    }
+
     func stop() {
         timer?.invalidate(); timer = nil
         player?.stop(); player = nil
+        playingBackend = nil
         playingVoice = nil
         progress = 0
         remainingS = 0

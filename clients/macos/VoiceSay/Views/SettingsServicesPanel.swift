@@ -83,12 +83,11 @@ struct SettingsServicesPanel: View {
         }
         .task {
             // Re-probe after a backend start/stop settles, and on a 5 s
-            // cadence while the panel is visible (same loop the shell ran
-            // before the split).
+            // cadence while the panel is visible.
             backendCtl.onSettled = { Task { await probe.refresh(cfg.backends) } }
             // First-ever open: the shell's own .task loads /config in
             // parallel — make sure the catalog is there before the first
-            // probe (pre-split, one task sequenced refresh after config).
+            // probe.
             // No-op re-fetch on every later open (AppConfig is a singleton).
             if cfg.backends.isEmpty { await cfg.refresh() }
             while !Task.isCancelled {
@@ -98,9 +97,6 @@ struct SettingsServicesPanel: View {
         }
     }
 
-    /// A backend row: status dot + name + endpoint/mechanism + Start/Stop
-    /// (when the daemon marks it client-manageable). Mirrors `daemonRow` but
-    /// drives `BackendController` instead of `DaemonController`.
     /// Other backends that bind the same host:port. When non-empty, the
     /// status dot reflects shared endpoint reachability (a port probe can't
     /// tell which of them is actually serving), so we say so rather than
@@ -109,6 +105,9 @@ struct SettingsServicesPanel: View {
         cfg.backends.filter { $0.id != backend.id && $0.hostPort == backend.hostPort }
     }
 
+    /// A backend row: status dot + name + endpoint/mechanism + Start/Stop
+    /// (when the daemon marks it client-manageable). Mirrors `daemonRow` but
+    /// drives `BackendController` instead of `DaemonController`.
     private func backendRow(_ backend: Backend) -> some View {
         let state = probe.backends[backend.id] ?? .unknown
         let kind = backend.service?.kind
@@ -127,29 +126,8 @@ struct SettingsServicesPanel: View {
         }()
         let act = backendCtl.action(for: backend.id)
         return VStack(spacing: 0) {
-            HStack(spacing: Spacing.sm) {
-                Circle()
-                    .fill(stateColor(state))
-                    .frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(stateColor(state).opacity(0.4), lineWidth: 3))
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(backend.label).font(.system(size: 12, weight: .medium))
-                    Text(subtitle)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Tokens.dim)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: Spacing.xxs) {
-                    Text(stateLabel(state))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(stateColor(state))
-                    if !peers.isEmpty && state == .up {
-                        Text("endpoint")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Tokens.ultraDim)
-                    }
-                }
-            }
+            statusHeader(state: state, name: backend.label, subtitle: subtitle,
+                         detail: !peers.isEmpty && state == .up ? "endpoint" : nil)
             if BackendController.isManageable(backend) {
                 HStack(spacing: Spacing.sm) {
                     daemonButton("play.fill", label: "Start", service: backend.label, tone: Tokens.add,
@@ -169,6 +147,33 @@ struct SettingsServicesPanel: View {
         .padding(.vertical, Spacing.sm).padding(.horizontal, Spacing.sm)
         .background(Tokens.bg2.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
+    }
+
+    private func statusHeader(state: HealthMonitor.State, name: String, subtitle: String,
+                              detail: String?) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Circle()
+                .fill(stateColor(state))
+                .frame(width: 8, height: 8)
+                .overlay(Circle().stroke(stateColor(state).opacity(0.4), lineWidth: 3))
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(name).font(.system(size: 12, weight: .medium))
+                Text(subtitle)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Tokens.dim)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: Spacing.xxs) {
+                Text(stateLabel(state))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(stateColor(state))
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Tokens.ultraDim)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -192,31 +197,11 @@ struct SettingsServicesPanel: View {
     }
 
     /// Daemon row gets the full status + start/stop/restart controls.
-    /// Other rows are read-only — only the daemon is launchctl-managed.
     private var daemonRow: some View {
         VStack(spacing: 0) {
-            HStack(spacing: Spacing.sm) {
-                Circle()
-                    .fill(stateColor(probe.daemon))
-                    .frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(stateColor(probe.daemon).opacity(0.4), lineWidth: 3))
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(Self.daemonName).font(.system(size: 12, weight: .medium))
-                    Text("\(DaemonClient.shared.baseHostPort)  ·  \(DaemonController.serviceLabel)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Tokens.dim)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: Spacing.xxs) {
-                    Text(stateLabel(probe.daemon))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(stateColor(probe.daemon))
-                    if let v = probe.daemonVersion, probe.daemon == .up {
-                        Text("v\(v)").font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Tokens.ultraDim)
-                    }
-                }
-            }
+            statusHeader(state: probe.daemon, name: Self.daemonName,
+                         subtitle: "\(DaemonClient.shared.baseHostPort)  ·  \(DaemonController.serviceLabel)",
+                         detail: probe.daemon == .up ? probe.daemonVersion.map { "v\($0)" } : nil)
             if DaemonController.agentInstalled {
                 daemonControls
             } else {
@@ -264,7 +249,7 @@ struct SettingsServicesPanel: View {
                 pending = .stopDaemon
             }
             Spacer()
-            actionStatus
+            backendActionStatus(controller.lastAction)
         }
         .padding(.top, Spacing.sm)
     }
@@ -298,33 +283,6 @@ struct SettingsServicesPanel: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel("\(label) \(service)")
-    }
-
-    @ViewBuilder
-    private var actionStatus: some View {
-        switch controller.lastAction {
-        case .idle:
-            EmptyView()
-        case .running:
-            HStack(spacing: Spacing.sm) {
-                ProgressView().controlSize(.small).tint(Tokens.accent)
-                Text("working…")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Tokens.dim)
-            }
-        case .ok(let msg):
-            Text("✓ \(msg)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Tokens.add)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        case .failed(let msg):
-            Text("✗ \(msg)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Tokens.del)
-                .lineLimit(2)
-                .truncationMode(.tail)
-        }
     }
 
     private func stateLabel(_ s: HealthMonitor.State) -> String {

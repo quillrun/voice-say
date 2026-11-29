@@ -1,10 +1,10 @@
 # voice-say — Product Overview
 
-Local-only text-to-speech: turn any text into spoken audio, entirely on your own machine.
+Local text-to-speech: turn any text into spoken audio on your own machine.
 
 ## What voice-say is
 
-voice-say is a small, self-contained text-to-speech system that runs completely on your computer — no cloud calls, no API keys, nothing leaves the machine. You hand it text, it renders that text to an audio file with a local speech engine and plays it back, and it keeps a tidy on-disk archive of everything it has spoken so you can find and replay it later. A single background service — the **daemon** — owns the whole render pipeline, and two thin front ends talk to it through one shared contract: the **command-line tool**, `voice-say` (`voice-say render` makes audio, the other commands work the library), and a **macOS app**. Because there is exactly one render path behind every surface, the saved files stay consistent no matter how you asked for the audio.
+voice-say is a small, self-contained text-to-speech system that runs on your computer — no API keys, and with the default setup your text and audio never leave the machine. You hand it text, it renders that text to an audio file with a local speech engine and plays it back, and it keeps a tidy on-disk archive of everything it has spoken so you can find and replay it later. A single background service — the **daemon** — owns the whole render pipeline, and two thin front ends talk to it through one shared contract: the **command-line tool**, `voice-say` (`voice-say render` makes audio, the other commands work the library), and a **macOS app**. Because there is exactly one render path behind every surface, the saved files stay consistent no matter how you asked for the audio.
 
 ## The problem it solves
 
@@ -14,7 +14,7 @@ Cloud text-to-speech is convenient but it comes with three standing costs:
 - **Per-character cost.** Most hosted voices bill by the character, so longform narration and frequent use add up, and pricing can change under you.
 - **Vendor lock-in.** Your voices, your render history, and the audio itself live inside someone else's account and API.
 
-voice-say removes all three by running the whole pipeline locally. Synthesis happens on your hardware, so text never leaves the machine; there is nothing to meter, so it is free to run once installed; and every artefact — the audio file on disk and the full transcript with its metadata in a local database — is written to your own machine in open formats. The output is yours.
+voice-say removes all three by running the whole pipeline locally. Synthesis happens on your hardware, so with the default setup text never leaves the machine; there is nothing to meter, so it is free to run once installed; and every artefact — the audio file on disk and the full transcript with its metadata in a local database — is written to your own machine in open formats. The output is yours.
 
 ## What it's used for
 
@@ -69,7 +69,7 @@ flowchart LR
 
 ## What sets it apart
 
-- **Local-only, no API keys.** The daemon binds to loopback (`127.0.0.1:8890`) by default; synthesis runs on your machine and text never leaves it. There are no accounts and nothing to authenticate against a cloud.
+- **Local, no API keys.** The daemon binds to loopback (`127.0.0.1:8890`) by default; synthesis runs on your machine and, with the default setup, text never leaves it. There are no accounts and nothing to authenticate against a cloud.
 - **One engine, one render contract.** The CLI and the macOS app are thin clients over the same daemon, so a render done one way is identical to a render done another way — same archive, same history, same rules.
 - **Open formats, your settings kept apart.** Artefacts are written to your own disk in open formats — audio files alongside a single SQLite database you can query directly. The repository holds only generic defaults; your paths, voices and backends live in local files git ignores (see [Configuration](../setup/configuration.md#your-own-settings-stay-out-of-the-repo)).
 - **Customizable without code.** Voices, backend choice, the archive location, the say/render threshold, the tag vocabulary, and access settings are configuration, not source edits.

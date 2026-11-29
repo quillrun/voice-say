@@ -14,7 +14,6 @@ let package = Package(
             name: "VoiceSay",
             path: "VoiceSay",
             exclude: ["Info.plist"],
-            resources: [],
             swiftSettings: [
                 // Swift 6 language mode (strict concurrency). Explicit rather
                 // than relying on the tools-version >=6 default, so intent is

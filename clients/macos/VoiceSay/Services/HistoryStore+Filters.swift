@@ -32,7 +32,7 @@ extension HistoryStore {
     /// Series in use (sidebar SERIES), by name, with live episode counts.
     var seriesCounts: [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
-        for e in entries where !deletedKeys.contains(tagKey(for: e)) && isComplete(e) {
+        for e in liveCompleteEntries {
             if let s = e.overlay?.series, !s.isEmpty { counts[s, default: 0] += 1 }
         }
         return counts.map { (name: $0.key, count: $0.value) }
@@ -87,7 +87,7 @@ extension HistoryStore {
         // Not-fully-rendered drafts never appear in history / list views — they
         // live only in the Rendering bucket (PAUSED). isComplete = not a
         // resumable draft.
-        let liveEntries = entries.filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) }
+        let liveEntries = liveCompleteEntries
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let series = seriesFilter?.lowercased()
         let hits = liveEntries.filter { entry in
@@ -176,7 +176,7 @@ extension HistoryStore {
     /// applies shows up here, so this rail IS the tag namespace.
     var tagUniverse: [(String, Int)] {
         var counts: [String: Int] = [:]
-        for e in entries where !deletedKeys.contains(tagKey(for: e)) && isComplete(e) {
+        for e in liveCompleteEntries {
             for t in tagsFor(e) {
                 counts[t, default: 0] += 1
             }
@@ -191,7 +191,7 @@ extension HistoryStore {
     ///   • a tag-backed category counts entries whose effective tags contain
     ///     its backing tag.
     func count(for category: Category) -> Int {
-        let live = entries.filter { !deletedKeys.contains(tagKey(for: $0)) && isComplete($0) }
+        let live = liveCompleteEntries
         if category.isAll { return live.count }
         // The "New" inbox counts unopened live completed renders (a deleted
         // one keeps its id in newIDs but is no longer listed).

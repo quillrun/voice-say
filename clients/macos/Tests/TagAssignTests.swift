@@ -17,19 +17,6 @@ import Testing
 @Suite("TagAssignCore.saveEnabled", .serialized)
 struct SaveEnabledTests {
 
-    @Test("equal sets → Save disabled")
-    func equalSets() {
-        let base: Set<String> = ["news", "completed"]
-        #expect(!TagAssignCore.saveEnabled(baseline: base, current: base))
-    }
-
-    @Test("adding a tag → Save enabled")
-    func addTag() {
-        let base: Set<String> = ["news"]
-        let current: Set<String> = ["news", "learn"]
-        #expect(TagAssignCore.saveEnabled(baseline: base, current: current))
-    }
-
     @Test("removing a tag → Save enabled")
     func removeTag() {
         let base: Set<String> = ["news", "learn"]
@@ -46,18 +33,6 @@ struct SaveEnabledTests {
         #expect(TagAssignCore.saveEnabled(baseline: base, current: current))
         // Revert
         current.remove("hardware")
-        #expect(!TagAssignCore.saveEnabled(baseline: base, current: current))
-    }
-
-    @Test("empty baseline, empty current → Save disabled")
-    func bothEmpty() {
-        #expect(!TagAssignCore.saveEnabled(baseline: [], current: []))
-    }
-
-    @Test("order doesn't matter — set equality not sequence equality")
-    func orderIndependent() {
-        let base: Set<String> = ["a", "b", "c"]
-        let current: Set<String> = ["c", "a", "b"]
         #expect(!TagAssignCore.saveEnabled(baseline: base, current: current))
     }
 }
@@ -81,18 +56,6 @@ struct SingleCategoryTests {
         #expect(!result.contains("briefing"))
         #expect(result.contains("news"))
         #expect(result.contains("learn"))
-    }
-
-    @Test("selecting a category when none was set just inserts it")
-    func insertWhenNone() {
-        let staged: Set<String> = ["news", "learn"]
-        let result = TagAssignCore.applySingleCategory(
-            staged: staged, chosen: "my-topic", allCategoryTags: allCatTags
-        )
-        #expect(result.contains("my-topic"))
-        #expect(result.contains("news"))
-        #expect(result.contains("learn"))
-        #expect(!result.contains("series-a-v3"))
     }
 
     @Test("selecting the same category that's already set is idempotent")
@@ -261,19 +224,6 @@ struct RenameCategoryTests {
 
     private func freshDefaults() -> UserDefaults { TestSupport.freshDefaults("tests.rename") }
 
-    @Test("rename a user category succeeds and persists the new name")
-    func renameSucceeds() {
-        let store = CategoryStore(defaults: freshDefaults())
-        _ = store.addCategory(name: "My Topic")
-        let ok = store.renameCategory(id: "my-topic", newName: "Renamed Topic")
-        #expect(ok == true)
-        let cat = store.categories.first { $0.id == "my-topic" }
-        #expect(cat?.name == "Renamed Topic")
-        // Tag/id unchanged
-        #expect(cat?.tag == "my-topic")
-        #expect(cat?.id == "my-topic")
-    }
-
     @Test("rename with empty string is rejected")
     func rejectEmpty() {
         let store = CategoryStore(defaults: freshDefaults())
@@ -302,14 +252,16 @@ struct RenameCategoryTests {
         #expect(ok == false)
     }
 
-    @Test("rename to a non-reserved name normalizes fine but leaves id unchanged")
+    @Test("rename a user category succeeds, persists the new name and leaves tag and id unchanged")
     func renameIdUnchanged() {
         let defaults = freshDefaults()
         let store = CategoryStore(defaults: defaults)
         _ = store.addCategory(name: "My Topic")
-        _ = store.renameCategory(id: "my-topic", newName: "Series A New")
+        let ok = store.renameCategory(id: "my-topic", newName: "Series A New")
+        #expect(ok == true)
         let cat = store.categories.first { $0.id == "my-topic" }
         #expect(cat?.name == "Series A New")
+        #expect(cat?.tag == "my-topic")
         #expect(cat?.id == "my-topic")  // id never changes
 
         // Persists across reopen

@@ -55,10 +55,7 @@ struct RenderQueueView: View {
             if store.streamingEpisode != nil || queue.isRendering {
                 Section {
                     head
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: Spacing.sm, leading: Spacing.lg,
-                                                  bottom: Spacing.sm, trailing: Spacing.lg))
+                        .queueRowChrome(vertical: Spacing.sm)
                 } header: {
                     sectionHeader("CURRENTLY RENDERING")
                 }
@@ -67,10 +64,7 @@ struct RenderQueueView: View {
             if queue.waitingForDaemon {
                 Section {
                     daemonWaitBanner
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: Spacing.sm, leading: Spacing.lg,
-                                                  bottom: Spacing.sm, trailing: Spacing.lg))
+                        .queueRowChrome(vertical: Spacing.sm)
                 }
             }
 
@@ -79,10 +73,7 @@ struct RenderQueueView: View {
                     ForEach(Array(queue.waiting.enumerated()), id: \.element.id) { idx, job in
                         RenderQueueRow(job: job, position: idx + 1,
                                        onEditModel: { editingJobID = job.id })
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg,
-                                                      bottom: Spacing.xs, trailing: Spacing.lg))
+                            .queueRowChrome(vertical: Spacing.xs)
                     }
                     .onMove { from, to in queue.move(fromOffsets: from, toOffset: to) }
                 } header: {
@@ -94,10 +85,7 @@ struct RenderQueueView: View {
                 Section {
                     ForEach(queue.failed) { job in
                         FailedRenderRow(job: job)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg,
-                                                      bottom: Spacing.xs, trailing: Spacing.lg))
+                            .queueRowChrome(vertical: Spacing.xs)
                     }
                 } header: {
                     sectionHeader("FAILED · \(queue.failed.count)")
@@ -115,10 +103,7 @@ struct RenderQueueView: View {
                                   isExpanded: false,
                                   onToggle: { },
                                   renderingContext: true)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.lg,
-                                                      bottom: Spacing.xs, trailing: Spacing.lg))
+                            .queueRowChrome(vertical: Spacing.xs)
                     }
                 } header: {
                     sectionHeader("PAUSED · \(pausedDrafts.count)")
@@ -202,23 +187,36 @@ struct RenderQueueView: View {
     }
 }
 
+/// The job title as a button that opens the item's details: a resume continues a
+/// draft, so it opens that draft's reader. A fresh render has no row yet, so it
+/// opens a read-only preview of its queued text (keyed by the job id,
+/// TranscriptScreen resolves it from the queue).
+private struct RenderJobTitleButton: View {
+    @Environment(UIRouter.self) private var router
+    let job: RenderJob
+
+    var body: some View {
+        Button(action: { router.open(.transcript(job.resumeTS ?? job.id.uuidString)) }) {
+            Text(job.displayTitle)
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(job.hasTitle ? Tokens.text : Tokens.dim)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open details")
+    }
+}
+
 /// One waiting ("up next") row: position, title, an editable model chip, char
 /// count + ETA, a play-while-rendering toggle, and remove. The active head is
 /// never rendered through this row (it's the StreamingEpisodeCard above).
 private struct RenderQueueRow: View {
     @Environment(RenderQueue.self) private var queue
-    @Environment(UIRouter.self) private var router
     let job: RenderJob
     let position: Int
     let onEditModel: () -> Void
-
-    /// Open the queued item's details: a resume continues a draft, so open that
-    /// draft's reader; a fresh render has no row yet, so open a read-only preview
-    /// of its queued text (keyed by the job id; TranscriptScreen resolves it from
-    /// the queue).
-    private func openDetails() {
-        router.open(.transcript(job.resumeTS ?? job.id.uuidString))
-    }
 
     // A card in the SAME shape as a PAUSED CommitRow (Radius.md, Spacing.md pad,
     // bg2 fill, bordered, title-prominent, meta + actions rows), made a distinct
@@ -239,16 +237,7 @@ private struct RenderQueueRow: View {
                     .font(.system(size: 11)).foregroundStyle(Tokens.ultraDim)
                     .help("Drag to reorder")
             }
-            Button(action: openDetails) {
-                Text(job.displayTitle)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(job.hasTitle ? Tokens.text : Tokens.dim)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open details")
+            RenderJobTitleButton(job: job)
             HStack(spacing: Spacing.sm) {
                 modelChip
                 Text(job.metaLine(withETA: true))
@@ -326,7 +315,6 @@ private struct RenderQueueRow: View {
 /// stays here until the user chooses.
 private struct FailedRenderRow: View {
     @Environment(RenderQueue.self) private var queue
-    @Environment(UIRouter.self) private var router
     let job: RenderJob
 
     var body: some View {
@@ -337,16 +325,7 @@ private struct FailedRenderRow: View {
                     .foregroundStyle(Tokens.del)
                 Spacer(minLength: 0)
             }
-            Button(action: { router.open(.transcript(job.resumeTS ?? job.id.uuidString)) }) {
-                Text(job.displayTitle)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(job.hasTitle ? Tokens.text : Tokens.dim)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open details")
+            RenderJobTitleButton(job: job)
             Text(job.metaLine(withETA: false))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(Tokens.dim)
@@ -378,5 +357,14 @@ private struct FailedRenderRow: View {
         .padding(Spacing.md)
         .background(RoundedRectangle(cornerRadius: Radius.md).fill(Tokens.del.opacity(0.05)))
         .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Tokens.del.opacity(0.35), lineWidth: 1))
+    }
+}
+
+private extension View {
+    func queueRowChrome(vertical: CGFloat) -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: vertical, leading: Spacing.lg,
+                                      bottom: vertical, trailing: Spacing.lg))
     }
 }

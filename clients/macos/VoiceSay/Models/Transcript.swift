@@ -12,6 +12,9 @@ enum Transcript {
         let id: Int; let text: String; let start: Int; let end: Int
     }
 
+    /// Titles whose period is followed by a name, not a new sentence.
+    static let titleAbbreviations: Set<String> = ["Mr", "Mrs", "Ms", "Dr", "Prof", "St", "Jr", "Sr"]
+
     /// Split the transcript into reading segments — on newlines (paragraphs),
     /// with any long run further broken at a sentence end past a soft cap so a
     /// single unbroken blob still gives the auto-scroll something to track.
@@ -36,11 +39,17 @@ enum Transcript {
             }
             segStart = end
         }
+        func endsTitleAbbreviation(at period: Int) -> Bool {
+            var wordStart = period
+            while wordStart > 0, chars[wordStart - 1].isLetter { wordStart -= 1 }
+            return titleAbbreviations.contains(String(chars[wordStart..<period]))
+        }
         var i = 0
         while i < chars.count {
             let c = chars[i]
             let atSentenceEnd = (c == "." || c == "!" || c == "?")
                 && (i + 1 >= chars.count || chars[i + 1] == " " || chars[i + 1] == "\n")
+                && !(c == "." && endsTitleAbbreviation(at: i))
             if c == "\n" {
                 flush(i + 1)
             } else if atSentenceEnd && (i + 1 - segStart) >= softCap {

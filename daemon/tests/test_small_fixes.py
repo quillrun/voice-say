@@ -8,14 +8,13 @@ import asyncio
 import os
 import shutil
 import subprocess
-import threading
 import time
 from pathlib import Path
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from voice_say import _sinks, config, engine
+from voice_say import _sinks, config
 from voice_say.http_server import STATE_KEY, build_app
 
 
@@ -89,32 +88,12 @@ def test_reload_refreshes_allowed_tags_and_max_chunks(tmp_path, monkeypatch):
         config.reload()
 
 
-async def test_cancel_while_saving_is_409(isolated_paths, monkeypatch, tmp_path):
-    fake = engine.Backend(
-        id="t", label="T", port=1, default_voice="v", voices=("v",),
-        supports_speed=False, supports_emotion_tags=True, accent="#888888",
-        timeout_s=60.0, output_format="wav")
-    monkeypatch.setattr(engine, "BACKENDS", {"t": fake})
-    started = threading.Event()
-
-    async def tts(*_a, **_k):
-        return b"RIFF" + b"\0" * 64
-
-    def slow_concat(wavs, stem):
-        started.set()
-        time.sleep(0.5)
-        out = tmp_path / f"{stem}.mp3"
-        out.write_bytes(b"ID3")
-        return out
-
-    monkeypatch.setattr(engine, "_tts_post", tts)
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", slow_concat)
-    monkeypatch.setattr(engine._sinks, "trim_chunk_silence_inplace", lambda p, **k: p)
-    monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 1.0)
+async def test_cancel_while_saving_is_409(isolated_paths, slow_concat):
+    started, _ = slow_concat(0.5)
     async with TestClient(TestServer(build_app())) as cli:
         render = asyncio.create_task(cli.post(
             "/render_longform", json={"text": "x" * 1100 + "\n\n" + "y" * 1100,
-                                      "backend": "t", "mode": "stream"}))
+                                      "backend": "test-lf", "mode": "stream"}))
         while not started.is_set():
             await asyncio.sleep(0.005)
         (episode_id,) = list(cli.server.app[STATE_KEY].episodes._episodes)
@@ -129,6 +108,11 @@ def test_normalize_tag_matches_the_apps_sanitizer():
     assert normalize_tag("  Daily Notes_v6 ") == "daily-notes-v6"
     assert normalize_tag("--a  -- b--") == "a-b"
     assert normalize_tag("!!!") == ""
+
+
+def test_a_tilde_data_root_expands_to_the_home_directory(monkeypatch):
+    monkeypatch.setenv("VOICE_SAY_DATA_ROOT", "~/.local/share/voice-say")
+    assert config._path("data_root", "VOICE_SAY_DATA_ROOT", None) == Path.home() / ".local/share/voice-say"
 
 
 def test_a_relative_data_root_is_made_absolute(monkeypatch, tmp_path):

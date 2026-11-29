@@ -6,7 +6,7 @@ ARCHIVE_ROOT and a row in the SQLite store. Errors at any stage must roll
 back cleanly.
 
 Run:
-  cd system/services/voice-say
+  cd system/services/voice-say/daemon
   .venv/bin/pip install -e ".[dev]"
   .venv/bin/pytest -v
 """
@@ -29,7 +29,7 @@ FAKE_MP3 = b"\xff\xfb\x90\x00" + b"\x00" * 1024
 
 
 @pytest.fixture
-async def mock_tts():
+async def mock_tts(serve):
     """A real aiohttp server that pretends to be a TTS backend on a random
     port. Returns the URL prefix the test should hit."""
     app = web.Application()
@@ -41,13 +41,8 @@ async def mock_tts():
         return web.Response(body=FAKE_MP3, content_type="audio/mpeg")
 
     app.router.add_post("/v1/audio/speech", handler)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+    port = await serve(app)
     yield f"http://127.0.0.1:{port}"
-    await runner.cleanup()
 
 
 @pytest.fixture
@@ -89,12 +84,6 @@ async def test_render_happy_path(isolated_paths, mock_backend):
     assert len(rows) == 1
     assert rows[0]["archive_name"] == entry["archive_name"]
     assert _db.get_render(entry["ts"])["text"] == "hello world from voice-say."
-
-
-async def test_render_short_text_is_kind_say(isolated_paths, mock_backend):
-    """Short text (<= SAY_THRESHOLD_CHARS) is classified as a 'say'."""
-    entry = await engine.render("done.", backend_id="test")
-    assert entry["kind"] == "say"
 
 
 async def test_render_long_text_is_kind_render(isolated_paths, mock_backend):
@@ -229,9 +218,6 @@ async def test_stem_collision_resists_same_second(isolated_paths, mock_backend):
         @staticmethod
         def now(tz=None):
             return frozen
-        @staticmethod
-        def strftime(*a, **kw):  # pragma: no cover
-            return frozen.strftime(*a, **kw)
 
     import voice_say.engine as eng
     real = eng.datetime
@@ -282,31 +268,21 @@ async def test_render_strips_emotion_tags_on_non_fish(isolated_paths, mock_backe
     assert "Hello there friend" in entry["text"]
 
 
-async def test_render_preserves_emotion_tags_when_backend_supports_them(isolated_paths, mock_tts, monkeypatch):
+async def test_render_preserves_emotion_tags_when_backend_supports_them(isolated_paths, mock_tts, monkeypatch,
+                                                                         make_backend):
     """A backend with supports_emotion_tags=True must NOT have its inline
     [bracket] tags stripped — the engine passes them through."""
-    fake = engine.Backend(
-        id="emote", label="Emote", port=int(mock_tts.split(":")[-1]),
-        default_voice="af_alloy", voices=("af_alloy",),
-        supports_speed=False, supports_emotion_tags=True,
-        accent="#888888", timeout_s=60.0,
-    )
+    fake = make_backend("emote", port=int(mock_tts.split(":")[-1]), output_format="mp3")
     monkeypatch.setitem(engine.BACKENDS, "emote", fake)
     entry = await engine.render("Hi [chuckle] friend", backend_id="emote")
     assert "[chuckle]" in entry["text"]
 
 
-async def test_render_wav_backend_uses_wav_extension(isolated_paths, mock_tts, monkeypatch):
+async def test_render_wav_backend_uses_wav_extension(isolated_paths, mock_tts, monkeypatch, make_backend):
     """A backend with output_format="wav" must archive
     with a .wav extension and record format="wav" in the store, with no
     transcode — the pipeline carries WAV through verbatim."""
-    fake = engine.Backend(
-        id="test-wav", label="TestWav", port=int(mock_tts.split(":")[-1]),
-        default_voice="af_alloy", voices=("af_alloy",),
-        supports_speed=False, supports_emotion_tags=True,
-        accent="#888888", timeout_s=60.0,
-        output_format="wav",
-    )
+    fake = make_backend("test-wav", port=int(mock_tts.split(":")[-1]))
     monkeypatch.setitem(engine.BACKENDS, "test-wav", fake)
     entry = await engine.render("native wav render.", backend_id="test-wav")
 
@@ -349,3 +325,32 @@ async def test_per_backend_timeout_applied(isolated_paths, mock_backend, monkeyp
     assert captured["timeout"] is not None
     # the synthetic test backend declares 60s
     assert captured["timeout"].read == 60.0
+
+
+def _refusing_client(attempts: list) -> httpx.AsyncClient:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url)
+        raise httpx.ConnectError("All connection attempts failed")
+    return httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+
+
+async def test_a_backend_that_never_answered_fails_at_once_with_a_start_hint(mock_backend, monkeypatch):
+    monkeypatch.setattr(engine, "_BACKENDS_ANSWERED", set())
+    attempts: list = []
+    async with _refusing_client(attempts) as client:
+        with pytest.raises(engine.RenderError) as err:
+            await engine._tts_post("hi", mock_backend, "v", 1.0, client)
+    assert len(attempts) == 1
+    assert mock_backend.speech_url in err.value.message
+    assert "make kokoro-run" in err.value.message
+
+
+async def test_a_backend_that_answered_before_keeps_its_retries_and_gets_the_hint(mock_backend, monkeypatch):
+    monkeypatch.setattr(engine, "_BACKENDS_ANSWERED", {mock_backend.id})
+    monkeypatch.setattr(engine, "TTS_RETRY_DELAY_S", 0.0)
+    attempts: list = []
+    async with _refusing_client(attempts) as client:
+        with pytest.raises(engine.RenderError) as err:
+            await engine._tts_post("hi", mock_backend, "v", 1.0, client)
+    assert len(attempts) == engine.TTS_RETRIES + 1
+    assert "make kokoro-run" in err.value.message

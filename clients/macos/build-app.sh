@@ -65,22 +65,31 @@ else
         # Regenerate when the cache is missing OR build-icon.py changed since it
         # was baked, so an edited icon source never ships a stale cached icon.
         echo "  rebuilding icon (procedural)…"
-        "${ICON_PYTHON:-python3}" build-icon.py >/dev/null   # needs Pillow
+        ICON_PYTHON="${ICON_PYTHON:-python3}"
+        if ! "${ICON_PYTHON}" -c 'import PIL' 2>/dev/null; then
+            echo "ERROR: ${ICON_PYTHON} has no Pillow. Run 'make app' from the repo root, or set ICON_PYTHON to a Python with Pillow." >&2
+            exit 1
+        fi
+        "${ICON_PYTHON}" build-icon.py >/dev/null
     fi
 fi
 cp "${ICON_PATH}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
-# Voice samples: bundle the per-voice preview clips INTO the .app, so they
-# don't depend on the render archive. VOICE_SAY_SAMPLES names a directory of
-# <voice>.mp3 clips kept outside the repo; unset = no bundled clips, and the
-# voice picker shows no preview for voices without one.
+# Voice samples: bundle the preview clips INTO the .app, so they don't depend
+# on the render archive. VOICE_SAY_SAMPLES names a directory kept outside the
+# repo of <backend>/<voice>.mp3 clips and flat <voice>.mp3 clips (any backend
+# without its own); unset = no bundled clips, and the voice picker shows no
+# preview for voices without one.
 SAMPLES_SRC="${VOICE_SAY_SAMPLES:-}"
 if [[ -n "${SAMPLES_SRC}" && -d "${SAMPLES_SRC}" ]]; then
     SAMPLES_DST="${APP_BUNDLE}/Contents/Resources/samples"
     mkdir -p "${SAMPLES_DST}"
-    find "${SAMPLES_SRC}" -maxdepth 1 -name '*.mp3' -exec cp {} "${SAMPLES_DST}/" \;
+    (cd "${SAMPLES_SRC}" && find . -maxdepth 2 -name '*.mp3') | while read -r rel; do
+        mkdir -p "${SAMPLES_DST}/$(dirname "${rel}")"
+        cp "${SAMPLES_SRC}/${rel}" "${SAMPLES_DST}/${rel}"
+    done
     echo "  bundled $(find "${SAMPLES_DST}" -name '*.mp3' | wc -l | tr -d ' ') voice samples from ${SAMPLES_SRC}"
 else
     echo "  no VOICE_SAY_SAMPLES set — app ships without bundled sample previews"
@@ -99,10 +108,12 @@ echo "[3/4] Code signing…"
 # reading the voice-archive tree — sandboxing would need broad exceptions
 # that defeat it. See README "Security posture".
 SIGN_IDENTITY="VoiceSay Self-Sign"
-if security find-certificate -c "${SIGN_IDENTITY}" >/dev/null 2>&1; then
-    codesign --force --deep --options runtime --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
-else
-    echo "  warning: '${SIGN_IDENTITY}' not in keychain — falling back to ad-hoc."
+sign_with_identity() {
+    security find-certificate -c "${SIGN_IDENTITY}" >/dev/null 2>&1 \
+        && codesign --force --deep --options runtime --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+}
+if ! sign_with_identity; then
+    echo "  warning: '${SIGN_IDENTITY}' is missing from the keychain or cannot sign — falling back to ad-hoc."
     echo "  to create it: Keychain Access → Certificate Assistant →"
     echo "  Create a Certificate… → name '${SIGN_IDENTITY}', Identity Type"
     echo "  'Self Signed Root', Certificate Type 'Code Signing' → Create."

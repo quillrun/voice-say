@@ -4,10 +4,9 @@ tailnet pages pass."""
 from __future__ import annotations
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
 
 from voice_say._hostguard import host_allowed, refusal
-from voice_say.http_server import STATE_KEY, build_app
+from voice_say.http_server import STATE_KEY
 
 
 @pytest.mark.parametrize("host", [
@@ -52,12 +51,6 @@ def test_clients_without_origin_and_configured_cors_pass():
     assert refusal("POST", "127.0.0.1:8890", "http://localhost:5173") is None
     assert refusal("POST", "127.0.0.1:8890", "http://app.test:5173",
                    cors_origin="http://app.test:5173") is None
-
-
-@pytest.fixture
-async def client(isolated_paths):
-    async with TestClient(TestServer(build_app())) as cli:
-        yield cli
 
 
 async def test_rebound_host_gets_403(client):

@@ -1,6 +1,5 @@
 // Popovers — the per-row bookmark popover: a bookmark list scoped to one
-// entry, anchored on the row's bookmark badge. Click an item to expand the
-// parent card and scroll to it (via store.activate(entry.id)).
+// entry, anchored on the row's bookmark badge. Clicking an item calls onJump.
 
 import SwiftUI
 
@@ -94,7 +93,7 @@ struct RowBookmarksPopover: View {
 // destructive action takes two deliberate clicks instead of one. Self-armed
 // (@State), so each row is independent. The single shared armed-delete control:
 // used for bookmarks (here, PlayerPanel, TranscriptScreen) and for tag/category
-// deletion in TaxonomyManageView — was three near-identical copies.
+// deletion in TaxonomyManageView.
 
 struct ArmedDeleteControl: View {
     let onDelete: () -> Void

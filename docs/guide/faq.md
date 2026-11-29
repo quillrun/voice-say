@@ -41,7 +41,7 @@ To see what you can choose, check [What voices are available?](#what-voices-are-
 
 ### Where are my audio files saved?
 
-Every render is saved permanently to an **audio archive** on your own disk. By default this lives under the data folder (`./data` in the daemon directory, the committed default; if no config is present it falls back to `~/.local/share/voice-say`), organized by year and month, so files stay easy to find. You can point this somewhere else with the `data_root` setting in [Configuration](../setup/configuration.md).
+Every render is saved permanently to an **audio archive** on your own disk. By default this lives under the data folder (`~/.local/share/voice-say` by default), organized by year and month, so files stay easy to find. You can point this somewhere else with the `data_root` setting in [Configuration](../setup/configuration.md).
 
 The full transcript of every render — plus all its metadata — is recorded in a single **SQLite database** (`voice.db`, in your data folder), so nothing is ever truncated and every render is fully searchable. Together with the audio archive, this means you never lose a render. See [Can I search my transcripts?](#can-i-search-my-transcripts) below.
 
@@ -55,7 +55,7 @@ Every render is classified by length at the time it is made. A short utterance �
 
 ### Is any of my text sent to the cloud?
 
-**No.** voice-say is **fully local**. It does not use any API keys, and it does not send your text or audio anywhere off your machine. The daemon and the speech backends all run on your own computer and listen only on the loopback address (`127.0.0.1`), so they are not reachable from the network by default. For the full guarantees, see [Security](../internals/security.md).
+**Not with the default setup.** voice-say is **local**. It does not use any API keys, and it does not send your text or audio anywhere off your machine. A few one-time downloads happen: the Kokoro model from Hugging Face and a spaCy English model on the first render, and Apple's speech asset for read-along. If you configure a backend on another host, that host receives your text. The daemon and the speech backends all run on your own computer and listen only on the loopback address (`127.0.0.1`), so they are not reachable from the network by default. For the full guarantees, see [Security](../internals/security.md).
 
 ### How do I add a new tag?
 

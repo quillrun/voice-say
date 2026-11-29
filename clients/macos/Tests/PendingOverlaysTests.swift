@@ -10,10 +10,6 @@ import Testing
 @Suite("Pending overlays")
 struct PendingOverlaysTests {
 
-    private func event(_ name: String, _ json: String) throws -> DaemonEvent {
-        try #require(EventStreamReader.decodeEvent(name: name, data: json))
-    }
-
     private func overlay(starred: Bool) throws -> Overlay {
         try JSONDecoder().decode(Overlay.self, from: Data(#"{"starred":\#(starred)}"#.utf8))
     }
@@ -21,10 +17,10 @@ struct PendingOverlaysTests {
     @Test("an overlay for an unknown row is stashed, and a snapshot clears the stash")
     func snapshotClears() throws {
         let s = HistoryStore(connect: false)
-        s.apply(event: try event("overlay",
+        s.apply(event: try TestSupport.event("overlay",
             #"{"id":1,"type":"overlay","ts":"ghost","overlay":{"starred":true}}"#))
         #expect(s.pendingOverlays.keys.sorted() == ["ghost"])
-        s.apply(event: try event("snapshot",
+        s.apply(event: try TestSupport.event("snapshot",
             #"{"id":2,"type":"snapshot","progress":{},"overlays":{},"history":[]}"#))
         #expect(s.pendingOverlays.isEmpty)
     }

@@ -9,7 +9,6 @@ import UniformTypeIdentifiers
 struct ComposeScreen: View {
     @Environment(HistoryStore.self) var store
     @Environment(RenderQueue.self) var renderQueue
-    @Environment(AudioPlayer.self) var player
     @Environment(UIRouter.self) var router
     // Daemon-owned tunables. Observed so the say/render classification below
     // re-derives the moment the threshold is edited in Settings.
@@ -40,7 +39,7 @@ struct ComposeScreen: View {
     /// When on, THIS queued render plays each chunk as it lands instead of
     /// rendering silently to history.
     @State private var streamMode: Bool = false
-    /// Drives the Tags & Category picker (reuses TagPicker in staging mode).
+    /// Drives the Tags & Category picker (TaxonomyEditor in staging mode).
     @State private var showTagPicker: Bool = false
     @State private var status: ComposeStatus = .idle
 
@@ -82,7 +81,7 @@ struct ComposeScreen: View {
                     .zIndex(5)
             }
             if showTagPicker {
-                TagPicker(staging: $selectedTags, onClose: { showTagPicker = false })
+                TaxonomyEditor(staging: $selectedTags, onClose: { showTagPicker = false })
                     .zIndex(6)
             }
         }
@@ -111,19 +110,9 @@ struct ComposeScreen: View {
 
     private var composeHeader: some View {
         HStack(spacing: Spacing.md) {
-            Button(action: { router.closeToList() }) {
-                HStack(spacing: Spacing.xs) {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                    Text("Back").font(.system(size: 12, weight: .semibold, design: .monospaced))
-                }
-                .foregroundStyle(Tokens.accent)
-                .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.sm)
-                .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(Tokens.accent.opacity(0.45)))
-                .contentShape(Rectangle())
-            }
             // Esc belongs to the voice picker while it is up.
-            .buttonStyle(.plain).keyboardShortcut(router.shortcutsOpen || showVoicePicker ? nil : .cancelAction)
-            .help("Back (Esc)")
+            BackButton(action: { router.closeToList() },
+                       escapeDisabled: router.shortcutsOpen || showVoicePicker)
             Image(systemName: "waveform.circle").font(.system(size: 14)).foregroundStyle(Tokens.accent)
                 .frame(width: 30, height: 30).background(Tokens.accentSoft)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
@@ -237,10 +226,6 @@ struct ComposeScreen: View {
         .accessibilityLabel("\(charCount) characters, classified \(classificationLabel), say threshold \(config.sayThresholdChars) characters")
     }
 
-    /// BACKEND — segmented chip selector. Selecting a backend resets the
-    /// voice to that backend's default (the picker's old onChange behavior,
-    /// now driven explicitly through onSelect so the voice-picker path — which
-    /// can also change the backend — doesn't fight a SwiftUI .onChange).
     // Each compose step is grouped into a bordered panel so the screen reads
     // as ordered sections (Text → Voice → Tags) instead of one loose stack of
     // labels and controls floating in space.
@@ -345,6 +330,8 @@ struct ComposeScreen: View {
     private var voicePanel: some View {
         panel {
             SectionLabel(text: "VOICE PROVIDER")
+            // Selecting a backend resets the voice to its default through onSelect, so
+            // the voice-picker path (which can also change the backend) doesn't fight a .onChange.
             BackendSelector(selectedID: $backendID,
                             onSelect: { b in voice = b.defaultVoice; userPicked = true })
             // Voice and speed side by side when the whole voice name fits,
@@ -391,8 +378,6 @@ struct ComposeScreen: View {
         }
     }
 
-    // (VOICE / SPEED controls were folded into voicePanel above.)
-
     private var voiceTrigger: some View {
         let meta = VoiceCatalog.meta(for: voice)
         return Button(action: { showVoicePicker = true }) {
@@ -431,7 +416,7 @@ struct ComposeScreen: View {
                     .font(TypeScale.micro)
                     .foregroundStyle(Tokens.dim)
             } else {
-                FlowLayout(spacing: Spacing.sm, lineSpacing: Spacing.sm) {
+                FlowLayout(spacing: Spacing.sm) {
                     ForEach(selectedTags.sorted(), id: \.self) { tag in selectedTagChip(tag) }
                 }
             }

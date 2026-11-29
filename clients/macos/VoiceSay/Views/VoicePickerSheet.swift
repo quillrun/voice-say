@@ -3,10 +3,11 @@
 // grid of voice cards (tone-tinted avatar, label + id, descriptor, sample
 // preview, selection check). Shared by the New-render screen and Settings.
 //
-// Sample preview plays a real per-voice clip (VoiceMeta.sampleURL: bundled
-// into the .app by build-app.sh from VOICE_SAY_SAMPLES, else
-// <archive_root>/_samples) through its own SamplePreviewPlayer, so it never
-// disturbs the shared AudioPlayer. A voice without a clip has no preview row.
+// Sample preview plays the tab backend's clip for the voice
+// (VoiceMeta.sampleURL(backend:): bundled into the .app by build-app.sh from
+// VOICE_SAY_SAMPLES, else <archive_root>/_samples) through its own
+// SamplePreviewPlayer, so it never disturbs the shared AudioPlayer. A voice
+// without a clip has no preview row.
 
 import SwiftUI
 
@@ -131,12 +132,12 @@ struct VoicePickerSheet: View {
                     }
                     Spacer(minLength: 0)
                     if v == pinnedVoice { pinBadge(isNowPlaying(v)) }
-                    selectionCheck(selected)
+                    TaxonomyCheck(on: selected)
                 }
                 Text(meta.descriptor).font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Tokens.muted)
                     .lineLimit(2).truncationMode(.tail)
-                if let sample = meta.sampleURL { preview(v, meta, sample: sample) }
+                if let sample = meta.sampleURL(backend: tabBackendID) { preview(v, meta, sample: sample) }
             }
             .padding(Spacing.md)
             .background(selected ? Tokens.accentSoft : Tokens.bg2.opacity(0.4))
@@ -175,20 +176,8 @@ struct VoicePickerSheet: View {
             .fixedSize()
     }
 
-    private func selectionCheck(_ on: Bool) -> some View {
-        ZStack {
-            Circle().fill(on ? Tokens.accent : Color.clear)
-            Circle().stroke(on ? Color.clear : Tokens.borderStrong, lineWidth: 1)
-            if on {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Tokens.bg)
-            }
-        }
-        .frame(width: 20, height: 20)
-    }
-
     private func preview(_ v: String, _ meta: VoiceMeta, sample: URL) -> some View {
-        let playing = samplePlayer.playingVoice == v
+        let playing = samplePlayer.isPlaying(backend: tabBackendID, voice: v)
         let bars = WaveformSynth.peaks(seed: v, count: 28)
         let prog = playing ? samplePlayer.progress : 0
         let filled = Int(Double(bars.count) * prog)
@@ -255,11 +244,11 @@ struct VoicePickerSheet: View {
         currentBackend?.compactLabel ?? ""
     }
 
-    // Plays the voice's fixed sample clip (VoiceMeta.sampleURL), the same
+    // Plays the voice's fixed sample clip (VoiceMeta.sampleURL(backend:)), the same
     // file every time: a clip made ahead of time, not rendered on the spot.
     private func togglePreview(_ v: String, _ url: URL) {
-        if samplePlayer.playingVoice == v { samplePlayer.stop(); return }
-        samplePlayer.play(url: url, voice: v)
+        if samplePlayer.isPlaying(backend: tabBackendID, voice: v) { samplePlayer.stop(); return }
+        samplePlayer.play(url: url, backend: tabBackendID, voice: v)
     }
 
     private func commit() {

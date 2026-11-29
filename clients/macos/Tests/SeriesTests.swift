@@ -81,11 +81,10 @@ struct SleepTimerTests {
         #expect(AudioPlayer.sleepVolume(remaining: -3, fade: 10) == 0)
     }
 
-    @Test("the countdown runs only while playing, a stalled tick counts one second")
+    @Test("the countdown spends the tick, a stalled tick counts one second")
     func countdown() {
-        #expect(AudioPlayer.sleepCountdown(900, elapsed: 0.25, playing: true) == 899.75)
-        #expect(AudioPlayer.sleepCountdown(900, elapsed: 1200, playing: false) == 900)
-        #expect(AudioPlayer.sleepCountdown(900, elapsed: 1200, playing: true) == 899)
+        #expect(AudioPlayer.sleepCountdown(900, elapsed: 0.25) == 899.75)
+        #expect(AudioPlayer.sleepCountdown(900, elapsed: 1200) == 899)
     }
 
     @Test("a timed sleep sets its minutes; end-of-episode and off clear them")

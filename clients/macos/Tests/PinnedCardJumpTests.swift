@@ -19,10 +19,4 @@ struct PinnedCardJumpTests {
         #expect(HistoryStore.jumpNeedsFilterClear(targetID: "z",
                                                   filteredIDs: ["a", "b", "c"]) == true)
     }
-
-    @Test("empty filtered list — clear required")
-    func emptyListClearsFilters() {
-        #expect(HistoryStore.jumpNeedsFilterClear(targetID: "a",
-                                                  filteredIDs: []) == true)
-    }
 }

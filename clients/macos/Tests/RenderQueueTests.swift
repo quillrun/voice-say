@@ -26,6 +26,7 @@ struct RenderQueueTests {
         return q
     }
 
+    /// Poll until `cond` holds or a bounded number of ticks pass.
     private func waitUntil(_ cond: () -> Bool) async {
         for _ in 0..<400 {
             if cond() { return }
@@ -38,20 +39,9 @@ struct RenderQueueTests {
                   backendID: backendID, voice: "v", title: backendID)
     }
 
-    /// Poll until the queue is idle (drained) or a bounded number of ticks pass.
-    private func waitUntilIdle(_ q: RenderQueue) async {
-        for _ in 0..<400 {
-            if q.jobs.isEmpty { return }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-    }
+    private func waitUntilIdle(_ q: RenderQueue) async { await waitUntil { q.jobs.isEmpty } }
 
-    private func waitUntilActive(_ q: RenderQueue) async {
-        for _ in 0..<400 {
-            if q.activeJobID != nil { return }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-    }
+    private func waitUntilActive(_ q: RenderQueue) async { await waitUntil { q.activeJobID != nil } }
 
     // MARK: - Fakes
 

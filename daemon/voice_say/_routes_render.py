@@ -73,12 +73,15 @@ async def _parse_render_body(request: web.Request):
     return body, backend, speed, tags, overlay
 
 
-def _with_saved(resp: web.Response, err: BaseException) -> web.Response:
+def _with_saved(resp: web.Response, err: BaseException,
+                overlay: dict | None) -> web.Response:
     """Name the row a failed longform render's finished chunks were saved as
-    (engine._salvage): `saved_ts`, and `partial` (true = a resumable draft)."""
+    (engine._salvage): `saved_ts`, and `partial` (true = a resumable draft).
+    The request's overlay goes onto that row."""
     saved = getattr(err, "saved_ts", None)
     if not saved:
         return resp
+    _set_overlay(saved, overlay)
     body = json.loads(resp.text)
     body.update(saved_ts=saved, partial=bool(getattr(err, "partial", True)))
     return web.json_response(body, status=resp.status)
@@ -122,14 +125,11 @@ async def _run_render(name: str, coro: Awaitable[dict],
     except engine.RenderError as err:
         log.warning("%s failed at %s: %s", name, err.stage, err.message)
         resp = json_error(err.stage, err.message, status=stage_to_status(err.stage))
-        if getattr(err, "saved_ts", None):
-            _set_overlay(err.saved_ts, overlay)
-        return _with_saved(resp, err)
+        return _with_saved(resp, err, overlay)
     except Exception as exc:  # noqa: BLE001 — last-resort handler
         log.exception("%s crashed", name)
-        if getattr(exc, "saved_ts", None):
-            _set_overlay(exc.saved_ts, overlay)
-        return _with_saved(json_error("internal", "internal render error", status=500), exc)
+        return _with_saved(json_error("internal", "internal render error", status=500),
+                           exc, overlay)
 
     log.info("%s ok: %s (%d chars, backend=%s, voice=%s)", name,
              entry["archive_name"], entry["chars"], entry["backend"], entry["voice"])
@@ -261,6 +261,14 @@ async def episode_resume(request: web.Request) -> web.Response:
         state.episodes.end_resume(str(draft_ts))
 
 
+def _episode_action(episode_id: str, action: str, accepted: bool) -> web.Response:
+    if not accepted:
+        return json_error("not_found", f"no active episode {episode_id!r}",
+                          status=404)
+    return web.json_response(
+        {"ok": True, "episode_id": episode_id, "action": action})
+
+
 async def episode_cancel(request: web.Request) -> web.Response:
     """POST /episode/{episode_id}/cancel — abort an in-flight streaming render.
 
@@ -278,11 +286,8 @@ async def episode_cancel(request: web.Request) -> web.Response:
         return json_error("conflict", "episode is already being saved; it can "
                           "no longer be cancelled (delete it once it lands)",
                           status=409)
-    if not state.episodes.request_cancel(episode_id):
-        return json_error("not_found", f"no active episode {episode_id!r}",
-                          status=404)
-    return web.json_response(
-        {"ok": True, "episode_id": episode_id, "action": "cancel"})
+    return _episode_action(episode_id, "cancel",
+                           state.episodes.request_cancel(episode_id))
 
 
 async def episode_finalize(request: web.Request) -> web.Response:
@@ -294,11 +299,8 @@ async def episode_finalize(request: web.Request) -> web.Response:
     404 if the id is not currently rendering."""
     episode_id = request.match_info["episode_id"]
     state = request.app[STATE_KEY]
-    if not state.episodes.request_finalize(episode_id):
-        return json_error("not_found", f"no active episode {episode_id!r}",
-                          status=404)
-    return web.json_response(
-        {"ok": True, "episode_id": episode_id, "action": "finalize"})
+    return _episode_action(episode_id, "finalize",
+                           state.episodes.request_finalize(episode_id))
 
 
 async def episode_force_finalize(request: web.Request) -> web.Response:
@@ -313,8 +315,5 @@ async def episode_force_finalize(request: web.Request) -> web.Response:
     not currently rendering."""
     episode_id = request.match_info["episode_id"]
     state = request.app[STATE_KEY]
-    if not state.episodes.request_force_finalize(episode_id):
-        return json_error("not_found", f"no active episode {episode_id!r}",
-                          status=404)
-    return web.json_response(
-        {"ok": True, "episode_id": episode_id, "action": "force_finalize"})
+    return _episode_action(episode_id, "force_finalize",
+                           state.episodes.request_force_finalize(episode_id))

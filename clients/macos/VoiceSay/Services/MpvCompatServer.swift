@@ -51,7 +51,6 @@ final class MpvCompatServer: @unchecked Sendable {
     private var loops = 0              // guarded by stateLock
     /// Accept loops currently alive (test-visible; one at most once settled).
     var liveAcceptLoops: Int { stateLock.withLock { loops } }
-    private var acceptThread: Thread?  // main-thread only (start/stop/deinit)
     // `sending`: each parsed command is freshly built and handed off (never
     // retained by the server), so it can cross the isolation boundary into the
     // handler's @MainActor Task without a data race under Swift 6.
@@ -115,7 +114,6 @@ final class MpvCompatServer: @unchecked Sendable {
         let thr = Thread { [weak self] in self?.acceptLoop(fd: fd, generation: gen) }
         thr.name = "MpvCompatServer.accept"
         thr.start()
-        acceptThread = thr
         Log.ipc.info("listening at \(self.path, privacy: .public)")
     }
 
@@ -139,7 +137,6 @@ final class MpvCompatServer: @unchecked Sendable {
             close(fd)
         }
         unlink(path)
-        acceptThread = nil
     }
 
     private func acceptLoop(fd: Int32, generation myGen: UInt64) {

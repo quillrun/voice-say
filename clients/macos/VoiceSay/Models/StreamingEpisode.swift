@@ -147,9 +147,8 @@ extension StreamingEpisode {
     /// added back so both sides cover the same span. Seconds per char so far
     /// × all chars.
     var estimatedTotalS: Double? {
-        let basis = fullText.isEmpty ? chars : fullText.count
-        guard renderedChars > 0, basis > 0 else { return nil }
-        return (prefixAudioS + renderHeadS) * Double(basis) / Double(renderedChars)
+        guard renderedChars > 0, totalChars > 0 else { return nil }
+        return (prefixAudioS + renderHeadS) * Double(totalChars) / Double(renderedChars)
     }
 
     // MARK: Identity — what is rendering
@@ -241,7 +240,6 @@ extension StreamingEpisode {
 /// SwiftUI ForEach diffing is stable as chunks append.
 struct StreamChunk: Identifiable, Hashable, Sendable {
     let seq: Int            // 1-based
-    let path: String        // absolute chunk_path, playable now
     let durationS: Double
     /// Cumulative char offset into fullText rendered THROUGH this chunk
     /// (= chunk_ready.rendered_chars). Drives the live read-along's piecewise

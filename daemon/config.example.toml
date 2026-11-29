@@ -18,7 +18,7 @@
 # via the VOICE_SAY_BACKENDS_CONFIG env var → a JSON file (see docs/setup/backends.md).
 
 # Directory where rendered audio files and the SQLite store (voice.db) are written.
-data_root = "./data"
+data_root = "~/.local/share/voice-say"
 
 # TTS backend to use when the caller does not specify one.
 # Must be an id in the backend catalog (built-in: kokoro).

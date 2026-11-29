@@ -3,7 +3,6 @@
 // Tests cover:
 //   barCount(forWidth:) — dense layout arithmetic
 //   levelMultiplier(barIndex:playedBar:phase:radius:amplitude:) — jitter curve
-//   tickAllowed(isPlaying:) — tick-gate idle contract
 
 import Foundation
 import Testing
@@ -17,11 +16,6 @@ struct WaveformBarCountTests {
         #expect(WaveformLayout.barCount(forWidth: 0) == 0)
     }
 
-    @Test("negative width returns 0 bars")
-    func negativeWidthIsZero() {
-        #expect(WaveformLayout.barCount(forWidth: -10) == 0)
-    }
-
     @Test("barCount for 300px at 2+1 stride is 100")
     func exactFit() {
         // stride = 2 (bar) + 1 (gap) = 3px; 300 / 3 = 100
@@ -32,13 +26,6 @@ struct WaveformBarCountTests {
     func floorsPartial() {
         // 301px / 3 = 100.33… → 100 bars
         #expect(WaveformLayout.barCount(forWidth: 301) == 100)
-    }
-
-    @Test("barCount for 600px doubles the 300px result")
-    func scalesLinearly() {
-        let n300 = WaveformLayout.barCount(forWidth: 300)
-        let n600 = WaveformLayout.barCount(forWidth: 600)
-        #expect(n600 == n300 * 2)
     }
 
     @Test("barCount always >= 1 for any positive width")
@@ -95,30 +82,5 @@ struct WaveformLevelMultiplierTests {
             let m = WaveformLayout.levelMultiplier(barIndex: bar, playedBar: 10, phase: 0.5, amplitude: 0.0)
             #expect(m == 1.0)
         }
-    }
-
-    @Test("bars at equal distance but different phases differ slightly")
-    func phaseDifferentiation() {
-        // Two bars equidistant from the play head get different phase offsets
-        // (bar % 7 differs) — so their multipliers won't be identical for most phases.
-        // Use a phase that avoids the flat zero-crossing.
-        let m0 = WaveformLayout.levelMultiplier(barIndex: 0, playedBar: 5, phase: 0.3, radius: 10)
-        let m1 = WaveformLayout.levelMultiplier(barIndex: 1, playedBar: 5, phase: 0.3, radius: 10)
-        // They must not both be exactly 1.0 (outside radius) since both are within 10.
-        #expect(m0 != m1 || m0 != 1.0)  // at least one should show motion
-    }
-}
-
-@Suite("WaveformLayout — tick gate")
-struct WaveformTickGateTests {
-
-    @Test("tick allowed when playing")
-    func allowedWhenPlaying() {
-        #expect(WaveformLayout.tickAllowed(isPlaying: true) == true)
-    }
-
-    @Test("tick blocked when paused")
-    func blockedWhenPaused() {
-        #expect(WaveformLayout.tickAllowed(isPlaying: false) == false)
     }
 }

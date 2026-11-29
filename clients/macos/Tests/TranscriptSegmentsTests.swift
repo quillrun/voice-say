@@ -18,6 +18,14 @@ struct TranscriptSegmentsTests {
         #expect(segs[1].end == full.count)
     }
 
+    @Test("soft-cap split skips the period of a title abbreviation")
+    func softCapSkipsAbbreviation() {
+        let first = String(repeating: "word ", count: 80) + "hugged by Mrs."
+        let full = first + " James Young, introduced as Della."
+        let segs = Transcript.segments(full)
+        #expect(segs.map(\.text) == [full])
+    }
+
     @Test("newline paragraphs keep their text")
     func paragraphs() {
         let segs = Transcript.segments("One.\nTwo.\n")

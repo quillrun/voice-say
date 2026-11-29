@@ -89,7 +89,7 @@ voice-say search "post-training"              # full-text search over transcript
 voice-say tags                                # tags in use; `tags --check TAG...` exits 4 if any is unknown
 voice-say voices kokoro                       # voices of one backend
 voice-say set <ts> --title "Ep 17"            # retitle; also --star, --series, --episode, --tag, --remove-tag
-voice-say set <ts> --delete                   # soft-delete and move the audio file to the Trash (--keep-file to leave it)
+voice-say set <ts> --delete                   # soft-delete and move the audio file to the Trash (needs a `trash` command on PATH, else the file is kept; --keep-file to leave it)
 voice-say health --deep                       # daemon status, probes each backend
 ```
 

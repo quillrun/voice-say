@@ -4,7 +4,7 @@
 
 ## Audio on disk, everything else in SQLite
 
-Every render produces **two artefacts**: a permanent audio file on disk and a
+Every render produces **two artefacts**: an audio file on disk and a
 row in the SQLite store. The audio file is named from a `<stem>` shared with its
 database row.
 
@@ -16,18 +16,18 @@ render.
 
 | artefact | location | written |
 |---|---|---|
-| audio | `<data_root>/voice-archive/YYYY/MM/<stem>.<ext>` | every render (permanent) |
-| render row | `voice.db` → `renders` (incl. full `text`) | every render (append-only) |
+| audio | `<data_root>/voice-archive/YYYY/MM/<stem>.<ext>` | every render (kept until the optional retention job moves it to `.cold/` or purges it) |
+| render row | `voice.db` → `renders` (incl. full `text`) | every render (append-only, except `seam_map`) |
 | playback progress | `voice.db` → `progress` | on each playback update |
 | overlays | `voice.db` → `overlays` | on star / tag / bookmark / soft-delete |
 | transcript index | `voice.db` → `renders_fts` (FTS5) | maintained from `renders.text` |
+| lifetime totals | `voice.db` → `lifetime` | one row, bumped by a trigger on every `renders` insert |
+| deleted scripts | `voice.db` → `deleted_scripts` | a trigger copies the transcript of any `renders` row deleted anyway |
 
-`<data_root>` resolves in layers: the committed `config.example.toml` default is
-`./data`, and a relative path in a config file resolves against that file's
-folder (so `daemon/data`); `~/.local/share/voice-say` is the in-code fallback
-used only when no config TOML supplies `data_root`. `VOICE_SAY_DATA_ROOT`
-overrides either, and a relative value there resolves against the directory the
-daemon was started from. The SQLite store lives at `<data_root>/voice.db` and
+`<data_root>` defaults to `~/.local/share/voice-say`. A `data_root` in a config
+TOML overrides it, and a relative path there resolves against that file's
+folder. `VOICE_SAY_DATA_ROOT` overrides both, and a relative value there
+resolves against the directory the daemon was started from. The SQLite store lives at `<data_root>/voice.db` and
 runs in WAL mode. The full transcript lives in the `renders` row, with no
 separate transcript files.
 
@@ -36,7 +36,8 @@ and it carries the full transcript text. The `progress` and `overlays` tables ar
 pure client-state projections: clearing `progress` resets "played to here"
 memory; clearing `overlays` drops stars/tags/bookmarks. Neither touches audio or
 render history. The audio file on disk is the only thing kept outside the
-database.
+database. Audio is kept until the optional retention job runs (see
+[Retention](#retention)).
 
 ## Shared stem derivation
 
@@ -66,7 +67,7 @@ alike keep their complete `text`.
 
 ## `renders` table
 
-The `renders` table is append-only, one row per render, and carries the full
+The `renders` table is append-only apart from `seam_map` (rewritten when alignment measures the audio), one row per render, and carries the full
 transcript in its `text` column. This is the canonical entry shape — the same
 dict returned by `POST /render` and broadcast as the `render` SSE event:
 
@@ -84,7 +85,7 @@ dict returned by `POST /render` and broadcast as the `render` SSE event:
   "bytes": 1982444,
   "archive_name": "voice-quarterly-revenue-review-notes-20260529-141203-9af2.mp3",
   "archive_path": "~/.local/share/voice-say/voice-archive/2026/05/voice-quarterly-revenue-review-notes-20260529-141203-9af2.mp3",
-  "text": "Full transcript text goes here, verbatim, as it was sent to the backend.",
+  "text": "Full transcript text goes here, as it was submitted.",
   "tags": ["briefing"],
   "resume_full_text": null,
   "resume_char_offset": null,
@@ -96,8 +97,10 @@ dict returned by `POST /render` and broadcast as the `render` SSE event:
 Notes:
 
 - `kind` is `"say"` when `chars <= say_threshold_chars`, else `"render"`.
-- `text` is the verbatim transcript, exactly as sent to the backend — full, not
-  truncated, for every render.
+- `text` is the transcript as submitted — full, not truncated, for every render.
+  Inline emotion tags are already removed for a backend without
+  `supports_emotion_tags`. `[pronounce]` substitutions change only the text sent
+  to the backend, so the archived transcript keeps the written form.
 - `tags` is the user-supplied tags only, normalized (lowercase; spaces and
   underscores to hyphens; only `a-z0-9-` kept; hyphen runs collapsed); the backend id and `voice` are stored in their own
   columns, not folded into `tags`.
@@ -125,9 +128,8 @@ can be continued later:
   it was stopped.
 - `resume_char_offset` — how far into that text the rendered audio reached.
 
-`POST /episode/resume` re-chunks `resume_full_text`, skips every chunk whose
-cumulative end falls at or before `resume_char_offset`, renders only the
-remainder, and merges the draft audio with the freshly rendered chunks into a
+`POST /episode/resume` chunks only the unrendered tail of `resume_full_text`
+(from `resume_char_offset`), renders just that tail, and merges the draft audio with the freshly rendered chunks into a
 single new canonical `renders` row (the draft row is superseded). Both columns
 remain `NULL` on the merged result and on every other render.
 
@@ -136,7 +138,9 @@ remain `NULL` on the merged result and on every other render.
 `renders_fts` is an FTS5 virtual table over the transcript `text`, kept in sync
 with `renders`. It backs `GET /search?q=<query>&limit=<n>`, which runs FTS5 over
 transcripts newest-first and returns the same `{entries, total}` shape as
-`/history`. The macOS app exposes a corresponding transcript-search capability.
+`/history`. Each whitespace-separated word of the query is matched literally and
+all words must appear. FTS5 operators and prefix or phrase syntax are not
+interpreted. The macOS app exposes a corresponding transcript-search capability.
 
 ## Client-state tables
 
@@ -168,12 +172,24 @@ is tracked separately and is not the same thing.
  "tags": ["briefing", "draft"],
  "removed_tags": [],
  "title": null,
+ "series": null,
+ "episode": null,
  "bookmarks": [{"id": "uuid", "position": 0.42, "note": "..."}],
  "last_modified": "..."}
 ```
 
 The whole overlay is written on every update (small N per entry), so reads never
 merge patches across rows. `deleted` is a soft-delete (hide in list, keep the
-row). `starred` is an overlay boolean **mechanism**, not a tag. Bookmark
+row). `starred` is an overlay boolean **mechanism**, not a tag. `series` (text) and `episode` (integer) place the entry in a series, listed in
+episode order by `GET /history?series=`. Bookmark
 `position` is a 0.0–1.0 fraction of the track. Tag editing follows the same
 open-vocabulary normalization as render-time tags (see [tags.md](tags.md)).
+
+## Retention
+
+`retention.py` is an optional monthly job that works on the audio files and never
+deletes a `renders` row. It moves audio not played for 180 days (configurable) to
+`voice-archive/.cold/YYYY/MM/`, except starred and bookmarked entries. `GET
+/audio/{ts}` still serves a moved file. With `--purge` it deletes old audio
+outright instead, including files already moved to `.cold/`, and never touches a
+file outside the archive root. The entry stays in history either way.

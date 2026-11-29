@@ -83,16 +83,14 @@ enum Tokens {
             return Color(hex: 0x7fb8c0)
         }
         // djb2 hash → palette slot. Deterministic so the same tag always
-        // gets the same color. The 8 colors are tuned for the
+        // gets the same color. The 12 colors are tuned for the
         // `Tokens.bg` (#0a1320) backdrop: all sit at roughly equal
         // perceptual lightness so no single tag dominates, and each is
         // saturated enough to read against the dark blue without
         // washing out the way pastel hues do.
         var h: UInt32 = 5381
         for byte in t.utf8 { h = (h &* 33) &+ UInt32(byte) }
-        // 12 hues, 30° apart around the wheel at even lightness (the
-        // earlier 16-slot set had four near-identical oranges and two pinks, so
-        // different tags read as the same colour).
+        // 12 hues, 30° apart around the wheel at even lightness.
         let palette: [UInt32] = Self.tagPalette
         return Color(hex: palette[Int(h % UInt32(palette.count))])
     }
@@ -138,9 +136,6 @@ enum Motion {
     static let springy:  Animation = .spring(response: 0.3, dampingFraction: 0.8)
 }
 
-/// Typography scale — consolidates the ad-hoc per-view `.system(size:)`
-/// literals (ComposeScreen alone used 7 sizes) onto a few named steps. Sizes
-/// bias UPWARD when consolidating: no step sits below 10pt.
 /// Reader body text: a proportional face at a size the user sets with
 /// ⌘+ / ⌘− / ⌘0 (View menu), persisted under `key`.
 enum ReaderType {
@@ -176,7 +171,7 @@ extension Color {
         self.init(red: r, green: g, blue: b, opacity: alpha)
     }
     /// Parse a CSS-style "#rrggbb" or "rrggbb" string. Falls back to
-    /// Tokens.muted on malformed input so a daemon-supplied accent typo
+    /// `fallback` (default `.gray`) on malformed input so a daemon-supplied accent typo
     /// degrades to neutral instead of throwing.
     init(hex: String, fallback: Color = .gray) {
         var s = hex.trimmingCharacters(in: .whitespaces)

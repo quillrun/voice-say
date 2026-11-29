@@ -5,11 +5,7 @@ from __future__ import annotations
 
 import json
 
-import pytest
-from aiohttp.test_utils import TestClient, TestServer
-
 import voice_say._db as _db
-from voice_say.http_server import build_app
 
 
 def _entry(ts: str, *, chars: int = 10, words: int = 2, duration_s: float = 3.0,
@@ -20,12 +16,6 @@ def _entry(ts: str, *, chars: int = 10, words: int = 2, duration_s: float = 3.0,
         "duration_s": duration_s, "bytes": bytes_, "archive_name": "a.mp3",
         "archive_path": path, "text": f"script {ts}", "tags": ["t"],
     }
-
-
-@pytest.fixture
-async def client(isolated_paths):
-    async with TestClient(TestServer(build_app())) as cli:
-        yield cli
 
 
 def test_lifetime_counts_every_insert(isolated_paths):
@@ -74,7 +64,7 @@ def test_library_counts_only_files_on_disk_not_soft_deleted(isolated_paths, tmp_
     assert _db.lifetime()["renders"] == 3
 
 
-async def test_stats_endpoint(client, isolated_paths):
+async def test_stats_endpoint(client):
     _db.insert_render(_entry("2026-06-01T00:00:00Z"))
     r = await client.get("/stats")
     assert r.status == 200

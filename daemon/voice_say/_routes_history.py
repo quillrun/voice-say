@@ -42,6 +42,8 @@ async def search(request: web.Request) -> web.Response:
     `limit` clamps results. Progress + overlay are merged in like /history
     so a hit row renders the same as a list row."""
     q = request.query.get("q", "")
+    if "\0" in q:
+        return json_error("request", "q must not contain NUL characters", status=400)
     limit = _clamp_limit(request.query.get("limit", "50"), 50)
     state: State = request.app[STATE_KEY]
     hits = _db.search(q, limit=limit)

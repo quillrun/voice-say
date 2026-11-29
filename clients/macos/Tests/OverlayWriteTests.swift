@@ -32,17 +32,16 @@ struct OverlayWriteTests {
 
     /// A store with one row (ts "t1", audio at `audio`), fed through the same
     /// snapshot event the daemon sends; overlay POSTs go to `daemon`.
-    private func store(daemon: FakeDaemon, audio: URL, overlay: String = "{}") throws -> HistoryStore {
+    private func store(daemon: FakeDaemon, audio: URL) throws -> HistoryStore {
         let s = HistoryStore(connect: false)
         s.overlayWriter = { _, req in try daemon.write(req) }
         let json = #"""
         {"id":1,"type":"snapshot","progress":{},
-         "overlays":{"t1":\#(overlay)},
+         "overlays":{"t1":{}},
          "history":[{"ts":"t1","backend":"kokoro","archive_name":"\#(audio.lastPathComponent)",
                      "archive_path":"\#(audio.path)","text":"hello"}]}
         """#
-        let ev = try #require(EventStreamReader.decodeEvent(name: "snapshot", data: json))
-        s.apply(event: ev)
+        s.apply(event: try TestSupport.event("snapshot", json))
         return s
     }
 

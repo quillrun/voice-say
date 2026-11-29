@@ -1,6 +1,6 @@
 // TagText — the single canonical tag/category-tag sanitizer, shared by the
-// stores (DeclaredTagsStore, CategoryStore), the dialogs (TagPicker,
-// TaxonomyManager), and Compose. Having ONE function means a name typed
+// stores (DeclaredTagsStore, CategoryStore), the dialogs (TagAssignEditor,
+// TaxonomyEditor, TaxonomyManageView), and Compose. Having ONE function means a name typed
 // in any field maps to the same canonical tag, so dedupe checks and what gets
 // stored never disagree (e.g. "News!!!", "news", and " News " all collapse to
 // "news" and won't create a duplicate).

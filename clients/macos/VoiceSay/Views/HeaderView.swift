@@ -1,6 +1,5 @@
 // HeaderView — sticky top chrome: brand, daemon pill, compose/settings
-// toggles, stats strip, speed control, header popovers (bookmarks +
-// starred). Extracted from ContentView.swift.
+// toggles, speed control.
 
 import SwiftUI
 import AppKit
@@ -56,10 +55,6 @@ struct HeaderView: View {
         .accessibilityLabel(router.sidebarShown ? "Hide sidebar" : "Show sidebar")
     }
 
-    private func openSettings() {
-        router.open(.settings)
-    }
-
     /// Live daemon status pill — AND of SSE connection state and a
     /// periodic /health probe. SSE alone can stay "connected" on a
     /// half-open TCP socket after daemon death; /health alone misses
@@ -68,7 +63,7 @@ struct HeaderView: View {
     private var daemonUp: Bool { store.streamConnected && health.healthOK }
 
     private var daemonPill: some View {
-        Button(action: openSettings) {
+        Button(action: { router.open(.settings) }) {
             HStack(spacing: Spacing.sm) {
                 Circle()
                     .fill(daemonUp ? Tokens.add : Tokens.del)
@@ -137,7 +132,7 @@ struct HeaderView: View {
     private var settingsToggle: some View {
         // Opens the full-window SettingsScreen (presented by ContentView as a
         // slide-from-top overlay); the daemonPill drives the same binding.
-        Button(action: openSettings) {
+        Button(action: { router.open(.settings) }) {
             Image(systemName: "gearshape")
                 .font(.system(size: 13))
                 .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.sm)
@@ -247,9 +242,7 @@ struct HeaderView: View {
         .background(Tokens.bg2)
         .overlay(RoundedRectangle(cornerRadius: Radius.sm).stroke(Tokens.borderStrong))
         .clipShape(RoundedRectangle(cornerRadius: Radius.sm))
-        // Win the compression contest at narrow widths: the 24pt stat
-        // cells must yield horizontal space to the speed control before
-        // it ever has to compress (and truncate "SPEED" → "SP E…").
+        // Keep the speed control at its natural width at narrow widths.
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
         // Rate is threaded through BOTH players now (applyRate touches the

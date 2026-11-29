@@ -11,13 +11,9 @@ import Testing
 @Suite("Streaming episode lifecycle", .serialized)
 struct StreamingEpisodeLifecycleTests {
 
-    private func event(_ name: String, _ json: String) throws -> DaemonEvent {
-        try #require(EventStreamReader.decodeEvent(name: name, data: json))
-    }
-
     /// episode_start for this app run (client_ref = ours).
     private func ownStart(_ id: String) throws -> DaemonEvent {
-        try event("episode_start", #"""
+        try TestSupport.event("episode_start", #"""
         {"id":1,"type":"episode_start","episode_id":"\#(id)","total_chunks":2,
          "predicted_total_s":10,"chars":20,"backend":"b","voice":"v",
          "text":"hello there, friend.","client_ref":"\#(DaemonClient.clientRef)"}
@@ -27,11 +23,11 @@ struct StreamingEpisodeLifecycleTests {
     /// The canonical row's render event, so episode_complete finds it and
     /// doesn't reach for /history.
     private func render(_ ts: String) throws -> DaemonEvent {
-        try event("render", #"{"id":2,"type":"render","ts":"\#(ts)","entry":{"ts":"\#(ts)","backend":"b","duration_s":10,"text":"x"}}"#)
+        try TestSupport.event("render", #"{"id":2,"type":"render","ts":"\#(ts)","entry":{"ts":"\#(ts)","backend":"b","duration_s":10,"text":"x"}}"#)
     }
 
     private func complete(_ id: String, ts: String, saveAndStop: Bool = false) throws -> DaemonEvent {
-        try event("episode_complete", #"{"id":3,"type":"episode_complete","episode_id":"\#(id)","ts":"\#(ts)","archive_path":"/a/b.mp3","duration_s":10,"save_and_stop":\#(saveAndStop)}"#)
+        try TestSupport.event("episode_complete", #"{"id":3,"type":"episode_complete","episode_id":"\#(id)","ts":"\#(ts)","archive_path":"/a/b.mp3","duration_s":10,"save_and_stop":\#(saveAndStop)}"#)
     }
 
     private func store(router: UIRouter) -> HistoryStore {

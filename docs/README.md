@@ -1,8 +1,8 @@
 # voice-say
 
-Local-only text-to-speech — turn text into spoken audio, entirely on your own machine.
+Local text-to-speech — turn text into spoken audio on your own machine.
 
-voice-say is a small text-to-speech system that runs completely on your computer. There are no cloud calls, no API keys, and nothing leaves your machine. You type or send some text, voice-say renders it to an audio file using a local speech backend, and plays it back. A single background service (the **daemon**) does all the work, and two front ends talk to it: a **macOS app** and the **`voice-say` command line** (`voice-say render` makes audio, the other commands work the library). Every render is saved to a tidy on-disk archive so you can find and replay it later.
+voice-say is a small text-to-speech system that runs on your computer. There are no API keys, and with the default setup your text and audio never leave your machine. You type or send some text, voice-say renders it to an audio file using a local speech backend, and plays it back. A single background service (the **daemon**) does all the work, and two front ends talk to it: a **macOS app** and the **`voice-say` command line** (`voice-say render` makes audio, the other commands work the library). Every render is saved to a tidy on-disk archive so you can find and replay it later.
 
 ## How it fits together
 
@@ -37,9 +37,11 @@ flowchart LR
 
 The clients never touch the speech backends directly. They all funnel through the daemon, which keeps the saved files consistent no matter how you ask for a render.
 
-## 60-second quickstart
+## Quickstart
 
-Everything below assumes you are in the project folder.
+Everything below assumes you are in the project folder. The first setup downloads Python packages
+for the backend, and the first render downloads the voice model (about 355 MB from Hugging Face) and a
+spaCy English model (about 13 MB), so it needs network access. After that, renders need no downloads.
 
 **1. Install (one time).** This builds the Python environment, writes a local config, links the
 `voice-say` commands into `~/.local/bin`, and installs the default speech backend (Kokoro) in its own
@@ -57,7 +59,7 @@ make kokoro
 ```bash
 make kokoro-run    # terminal 1: the speech backend on 127.0.0.1:8000
 make run           # terminal 2: the daemon on 127.0.0.1:8890
-voice-say render "Hello from voice-say"
+voice-say render "Hello from voice-say"   # terminal 3
 ```
 
 `make run` starts the daemon only — the speech backend is a separate service (see
@@ -89,7 +91,7 @@ and **plays immediately**. The audio file is saved to your archive automatically
 - [SSE & state](internals/sse-and-state.md) — live updates and playback memory
 - [Mock mode](internals/mock-mode.md) — exercise the full render lifecycle with no model
 - [Tags](internals/tags.md) — the open tag vocabulary
-- [Security](internals/security.md) — the local-only guarantees
+- [Security](internals/security.md) — the trust model and what leaves the machine
 - [Diagrams](diagrams.md) — the architecture, render, streaming and data flows in one gallery
 
 ### Overview

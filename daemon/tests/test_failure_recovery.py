@@ -37,11 +37,8 @@ def _wav(seconds: float = 0.3) -> bytes:
 
 
 @pytest.fixture(autouse=True)
-def _backend(monkeypatch):
-    fake = engine.Backend(
-        id="test-fr", label="T", port=1, default_voice="v", voices=("v",),
-        supports_speed=False, supports_emotion_tags=True, accent="#888888",
-        timeout_s=60.0, output_format="wav")
+def _backend(monkeypatch, make_backend):
+    fake = make_backend("test-fr")
     monkeypatch.setattr(engine, "BACKENDS", {"test-fr": fake})
     monkeypatch.setattr(engine, "TTS_RETRY_DELAY_S", 0.0)
     return fake

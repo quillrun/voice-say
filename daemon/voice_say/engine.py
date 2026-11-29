@@ -64,13 +64,11 @@ from ._episode_registry import EpisodeRegistry
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
 
 
-def _concurrency_key(backend: "Backend | None") -> str:
+def _concurrency_key(backend: "Backend") -> str:
     """Renders sharing a key serialize. All loopback-hosted backends collapse to
     one "__local__" key (single resident heavy model = OOM guard); a remote worker
     keys on its id so it runs concurrently with the local box. Pure string test on
     backend.host — no DNS (would block the loop / could alias .local→loopback)."""
-    if backend is None:
-        return "__local__"
     host = (getattr(backend, "host", "") or "").strip().lower()
     return "__local__" if host in _LOOPBACK_HOSTS else backend.id
 
@@ -272,14 +270,6 @@ def _build_backends() -> dict[str, Backend]:
 BACKENDS: dict[str, Backend] = _build_backends()
 
 
-# Open tag vocabulary. Any tag is accepted from any render surface
-# (`voice-say render`, the app's Compose); the user creates new
-# tags simply by using them. Tags are normalized (trim → lowercase →
-# hyphenate) so "Daily Notes" and "daily-notes" collapse to one entry.
-# `star` and playback `completed` remain mechanisms (overlay boolean +
-# progress field), not tags.
-
-
 def allowed_tag_set() -> set[str]:
     """The closed vocabulary as a normalized set, read live from
     config.ALLOWED_TAGS. An empty set means OPEN mode (any tag accepted) —
@@ -330,13 +320,6 @@ def _strip_emotion_tags(text: str) -> str:
 # never holds a giant sequence in memory. Splitting on paragraph then
 # sentence boundaries keeps prosody natural at the seams.
 LONGFORM_CHUNK_MAX = 1200
-# Upper bound on chunks per longform render. Backend hosts are single-stream,
-# so chunks render serially (~RTF 1.4 each); an unbounded input would hold
-# one HTTP request open for N×render_time and blow past any client timeout
-# while the server keeps grinding (self-inflicted DoS). At 1200 chars/chunk
-# this caps a single longform call at ~48k input chars / ~45 min of audio.
-# Config-driven (default 40); the guard reads config.LONGFORM_MAX_CHUNKS at call
-# time so a local TOML override / reload() takes effect without a restart.
 # Accepted render_longform modes: "sequential" (the engine default; the HTTP
 # route defaults to stream) and "stream"
 # (progressive per-chunk broadcast). Single source for the guard shared by the
@@ -445,6 +428,7 @@ TTS_RETRY_DELAY_S = 10.0
 _TRANSIENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout,
                      httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
 _TRANSIENT_STATUS = frozenset({502, 503, 504})
+_BACKENDS_ANSWERED: set[str] = set()
 
 
 class RenderError(Exception):
@@ -1051,7 +1035,7 @@ async def _render_longform_stream(
     _prepend_wavs: list[Path] | None = None,
     _start_chunk_offset_chars: int = 0,
     _full_text_override: str | None = None,
-    _seps: list[str] | None = None,
+    _seps: list[str],
 ) -> dict[str, Any]:
     """Progressive (mode="stream") longform render.
 
@@ -1116,12 +1100,10 @@ async def _render_longform_stream(
     # remainder. Fresh renders join `chunks` (the whole text) as before.
     if _full_text_override is not None:
         episode_full_text = _full_text_override
-    elif _seps is not None:
+    else:
         # Reconstruct with the real join separators so a sentence-split over-long
         # paragraph reads as ONE paragraph (not fabricated breaks). seps[0] == ''.
         episode_full_text = "".join(_seps[i] + chunks[i] for i in range(len(chunks)))
-    else:
-        episode_full_text = "\n\n".join(chunks)
     # Audio seconds already rendered into the draft prefix (resume only). On a
     # resume the prefix mp3 is concatenated server-side, NOT streamed as
     # chunk_ready, so the client's render-head + playhead would start at 0 while
@@ -1253,15 +1235,11 @@ async def _render_longform_stream(
             chunk_duration_s = await asyncio.to_thread(_sinks.probe_duration_s, wav_path, "wav")
             cumulative_audio_s += chunk_duration_s
             # Advance the char render-head over episode_full_text: this chunk's
-            # text plus the join separator that precedes it. With _seps the
-            # separator is exact ('\n\n' at a paragraph boundary, ' ' inside a
-            # sentence-split paragraph, '' for the very first chunk); seps[0] on a
+            # text plus the join separator that precedes it. The separator is
+            # exact ('\n\n' at a paragraph boundary, ' ' inside a
+            # sentence-split paragraph, '' for the very first chunk). seps[0] on a
             # resume is the real separator joining this remainder to the draft.
-            if _seps is not None:
-                rendered_chars += len(_seps[idx]) + len(chunk)
-            else:
-                precedes_sep = idx > 0 or _start_chunk_offset_chars > 0
-                rendered_chars += len(chunk) + (2 if precedes_sep else 0)
+            rendered_chars += len(_seps[idx]) + len(chunk)
             # chunk_ready — after the transient chunk file lands. The
             # cumulative sum IS the render-head the client tracks.
             emit({
@@ -1500,14 +1478,10 @@ async def _resume_longform(
             _full_text_override=full,
             _seps=remaining_seps,
         )
-    except RenderCancelled:
-        # No new row; _render_longform_stream's finally already dropped the
-        # lead wav (it was seeded into transient_wavs). Re-raise so the route
-        # maps it to a 200 cancelled. The draft is left intact (not superseded).
-        raise
     except Exception as exc:
         # A failure after ≥1 new chunk saved a longer draft (old audio + new
         # chunks): it supersedes this one, as a completed continuation would.
+        # A cancel carries no saved_ts: no new row, the draft stays intact.
         if getattr(exc, "saved_ts", None):
             _carry_overlay(draft_ts, exc.saved_ts)  # type: ignore[attr-defined]
             _supersede_draft(draft_ts)
@@ -1700,8 +1674,13 @@ def apply_pronunciation(text: str, table: dict[str, str] | None = None) -> str:
     handed to the backend only: the archived transcript keeps the written form."""
     table = config.PRONOUNCE if table is None else table
     for written, spoken in table.items():
-        text = re.sub(rf"(?<!\w){re.escape(written)}(?!\w)", spoken, text)
+        text = re.sub(rf"(?<!\w){re.escape(written)}(?!\w)", lambda _m, s=spoken: s, text)
     return text
+
+
+def _not_running_hint(backend: Backend) -> str:
+    return (f" (nothing is listening at {backend.speech_url}. Is the backend running? "
+            "The default one starts with `make kokoro-run`)")
 
 
 async def _tts_post(text: str, backend: Backend, voice: str, speed: float,
@@ -1736,10 +1715,15 @@ async def _tts_post(text: str, backend: Backend, voice: str, speed: float,
             try:
                 r = await cli.post(backend.speech_url, json=payload, timeout=timeout)
             except httpx.HTTPError as exc:
-                if last or not isinstance(exc, _TRANSIENT_ERRORS):
-                    raise RenderError("tts", f"network: {exc}") from exc
+                refused = isinstance(exc, httpx.ConnectError)
+                never_answered = backend.id not in _BACKENDS_ANSWERED
+                if (last or not isinstance(exc, _TRANSIENT_ERRORS)
+                        or (refused and never_answered)):
+                    hint = _not_running_hint(backend) if refused else ""
+                    raise RenderError("tts", f"network: {exc}{hint}") from exc
                 why = f"network: {exc!r}"
             else:
+                _BACKENDS_ANSWERED.add(backend.id)
                 if r.status_code in _TRANSIENT_STATUS and not last:
                     why = f"HTTP {r.status_code}"
                 else:

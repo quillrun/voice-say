@@ -1,11 +1,8 @@
 // TagChip + TagsAndCategoryButton — the shared tag affordances.
 //
-// TagChip replaces the hand-rolled `#tag` pill that used to live in four
-// places (PlayerPanel.appliedTagChip, TranscriptScreen.tagPill,
-// ComposeScreen.selectedTagChip, and the Compose "reuse" chips), each with its
-// own radius / padding / opacity. One recipe now: color from Tokens.tagColor,
-// symmetric horizontal padding, Radius.md. Variants:
-//   .display                — static colored pill
+// TagChip is the one `#tag` pill recipe: color from Tokens.tagColor,
+// symmetric horizontal padding, Radius.md. A static colored pill by default,
+// plus:
 //   onRemove:               — adds a trailing × button
 //   onTap:                  — whole-#text taps (e.g. filter / add)
 
@@ -60,8 +57,7 @@ struct TagChip: View {
 }
 
 /// The "Tags & Category" trigger button — one outlined pill used by Compose and
-/// the expanded player, both of which open the same TagPicker. Was two
-/// inline hand-rolled copies differing only in stroke tone.
+/// the expanded player, both of which open the tag dialog.
 struct TagsAndCategoryButton: View {
     var action: () -> Void
     var tone: Color = Tokens.accent

@@ -124,7 +124,7 @@ async def config_post(request: web.Request) -> web.Response:
         raw = body["say_threshold_chars"]
         try:
             n = int(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return json_error("request",
                               "say_threshold_chars must be an integer", status=400)
         if n < 0:

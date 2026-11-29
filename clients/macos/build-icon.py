@@ -103,10 +103,7 @@ def render(size: int) -> Image.Image:
         bx0 = x0 + i * (bar_w + gap)
         bh = int(size * hf)
         bar_box = (bx0, cy - bh, bx0 + bar_w, cy + bh)
-        if hasattr(d, "rounded_rectangle"):
-            d.rounded_rectangle(bar_box, radius=bar_radius, fill=GLYPH_WHITE)
-        else:
-            d.rectangle(bar_box, fill=GLYPH_WHITE)
+        d.rounded_rectangle(bar_box, radius=bar_radius, fill=GLYPH_WHITE)
 
     return img
 

@@ -94,9 +94,8 @@ struct StreamingEpisodeCard: View {
         }
     }
 
-    // Elapsed / total playback only (shared TimeReadout). The "playable
-    // frontier" % moved out — the scrubber's amber render-head marker already
-    // shows how much is buffered, so the number was a duplicate of a visible cue.
+    // Elapsed / total playback only (shared TimeReadout); the scrubber's amber
+    // render-head marker shows how much is buffered.
     private var timeBlock: some View {
         TimeReadout(current: Int(player.currentTime), total: Int(player.episodeTotalS))
     }
@@ -334,7 +333,7 @@ private func mockStreamingEpisode(total: Int, rendered: Int, titled: Bool = true
     if rendered > 0 {
         let now = Date()
         for i in 1...rendered {
-            ep.chunks.append(StreamChunk(seq: i, path: "/tmp/\(i).mp3", durationS: 95, cumulativeChars: i * 100,
+            ep.chunks.append(StreamChunk(seq: i, durationS: 95, cumulativeChars: i * 100,
                                          landedAt: now.addingTimeInterval(-10 - Double(rendered - i) * 40)))
         }
         ep.renderHeadS = Double(rendered) * 95

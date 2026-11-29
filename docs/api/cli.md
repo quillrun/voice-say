@@ -98,10 +98,10 @@ Render without playing (archive only), and also save a copy to a path:
 voice-say render --no-play --out=./out/welcome.wav "Welcome aboard."
 ```
 
-Attach multiple tags (repeat `--tag`):
+Attach multiple tags (repeat `--tag` or `--new-tag`):
 
 ```bash
-voice-say render --tag=briefing --new-tag=weekly "The weekly briefing."
+voice-say render --new-tag=briefing --new-tag=weekly "The weekly briefing."
 ```
 
 Control the current playback:
@@ -126,7 +126,7 @@ if voice-say render --no-play "Nightly summary ready."; then
   echo "rendered"
 else
   case $? in
-    3) echo "render failed" ;;
+    3) echo "render failed or cancelled" ;;
     6) echo "daemon down — start it with 'make run'" ;;
   esac
 fi
@@ -168,10 +168,10 @@ voice-say set TS [flags] [--json]
 |---|---|
 | `--title T` / `--no-title` | Set the title, or go back to the transcript-derived one. |
 | `--star` / `--unstar` | Star or unstar. |
-| `--delete` / `--undelete` | Soft-delete (hidden in the app) and move the audio file to the Trash, like the app does; or restore the entry. A file already in the Trash is not put back. |
+| `--delete` / `--undelete` | Soft-delete (hidden in the app) and move the audio file to the Trash, like the app does, or restore the entry. The move needs a `trash` command on PATH, and without one the file is kept. A file already in the Trash is not put back. |
 | `--keep-file` | With `--delete`: leave the audio file in place. |
-| `--tag T` (repeatable) / `--clear-tags` | Replace the entry's tags with these, or remove them all. Only tags already in use. |
-| `--remove-tag T` (repeatable) | Hide these render-time tags on the entry. |
+| `--tag T` (repeatable) / `--clear-tags` | Replace the tags added after the render with these, or remove every tag from the entry, render-time tags included (they are hidden, not erased). Only tags already in use. |
+| `--remove-tag T` (repeatable) | Hide these tags on the entry, render-time ones included. |
 | `--allow-new-tags` | Let `--tag` coin a tag not yet in use. |
 | `--series S` / `--no-series` | Put the entry in a series, or take it out. |
 | `--episode N` | Episode number, a whole number >= 0. |
@@ -186,7 +186,7 @@ Before any write, `set` checks `--tag` and `--remove-tag` against `GET /tags`. A
 <ts>  <star><deleted> <kind> <m:ss>  <title>  [series · episode]  #tag #tag
 ```
 
-`★` marks a starred entry and `✗` a soft-deleted one. `set` prints one `key: value` line per change (`ts`, `title`, `starred`, `deleted`, `tags`, `removed`, `series`), then a `file:` line after `--delete` saying whether the audio file was moved to the Trash (on stderr under `--json`, so stdout stays one JSON document). The file is looked up among the newest 5000 renders; an older entry is soft-deleted and its file is kept, with a `file: kept` line saying so.
+`★` marks a starred entry and `✗` a soft-deleted one. The `#tag` list is the entry's render tags plus overlay tags, minus any hidden with `--remove-tag`. `set` prints one `key: value` line per change (`ts`, `title`, `starred`, `deleted`, `tags`, `removed`, `series`), then a `file:` line after `--delete` saying whether the audio file was moved to the Trash (on stderr under `--json`, so stdout stays one JSON document). The file is looked up among the newest 5000 renders; an older entry is soft-deleted and its file is kept, with a `file: kept` line saying so.
 
 ## Exit codes
 
@@ -213,7 +213,7 @@ Search transcripts:
 voice-say search "post-training"
 ```
 
-See which tags exist, then tag an entry (replacing its tags):
+See which tags exist, then tag an entry (replacing the tags added after the render):
 
 ```bash
 voice-say tags
@@ -226,7 +226,7 @@ Coin a new tag on purpose:
 voice-say set <ts> --tag fresh --allow-new-tags
 ```
 
-Delete an entry (soft-delete, audio file to the Trash):
+Delete an entry (soft-delete, audio file to the Trash when a `trash` command is on PATH):
 
 ```bash
 voice-say set <ts> --delete

@@ -37,7 +37,6 @@ PID_FILE="$RUN_DIR/voice-last.pid"
 # one, a control with no live player reports "no playback".
 SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
 MR_CMD="${VOICE_CTL_MEDIA_REMOTE:-media-remote}"
-MEDIA_REMOTE=""
 if [ -x "$SCRIPT_DIR/$MR_CMD" ]; then MEDIA_REMOTE="$SCRIPT_DIR/$MR_CMD"
 else MEDIA_REMOTE="$(command -v "$MR_CMD" 2>/dev/null || true)"
 fi
@@ -89,6 +88,21 @@ no_live_player() {
   return 1
 }
 
+# The mpv socket or pid file is there but socat is not: playback exists and
+# cannot be reached.
+playing_without_socat() {
+  command -v socat >/dev/null 2>&1 && return 1
+  [ -S "$MPV_SOCK" ] || [ -f "$PID_FILE" ]
+}
+
+no_playback_message() {
+  if playing_without_socat; then
+    echo "socat not installed (brew install socat)" >&2
+  else
+    echo "no playback" >&2
+  fi
+}
+
 mr() {
   [ -n "$MEDIA_REMOTE" ] && [ -x "$MEDIA_REMOTE" ] || return 1
   "$MEDIA_REMOTE" "$@" >/dev/null 2>&1
@@ -108,7 +122,7 @@ case "$cmd" in
       play_cue click
       echo "toggled"
     elif mr toggle; then echo "toggled (media-remote)"
-    else echo "no playback" >&2; exit 1
+    else no_playback_message; exit 1
     fi
     ;;
   seek)
@@ -126,9 +140,9 @@ case "$cmd" in
       play_cue click
       echo "seek ${n}s"
     elif [ "${n#-}" != "$n" ]; then
-      mr skip-backward "${n#-}" && echo "skip -${n#-}s (media-remote)" || { echo "no playback" >&2; exit 1; }
+      mr skip-backward "${n#-}" && echo "skip -${n#-}s (media-remote)" || { no_playback_message; exit 1; }
     else
-      mr skip-forward "$n" && echo "skip +${n}s (media-remote)" || { echo "no playback" >&2; exit 1; }
+      mr skip-forward "$n" && echo "skip +${n}s (media-remote)" || { no_playback_message; exit 1; }
     fi
     ;;
   stop)

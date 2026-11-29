@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import io
 import wave
-from pathlib import Path
 
 import pytest
 
@@ -52,7 +51,7 @@ N_FIXTURES = 7
 
 
 @pytest.fixture
-def mock_pipeline(monkeypatch, tmp_path):
+def mock_pipeline(monkeypatch, tmp_path, created_wavs, isolated_paths):
     # Fake pre-existing fixtures → chunk count = N_FIXTURES. Zero timer: floor
     # (MOCK_CHUNK_MS) AND audio-scaled pause (MOCK_RTF) both off so tests are
     # instant even when fixtures are real, seconds-long WAVs.
@@ -63,16 +62,7 @@ def mock_pipeline(monkeypatch, tmp_path):
         engine, "_MOCK_FIXTURES",
         [f"RIFFmock-chunk-{i}".encode() for i in range(N_FIXTURES)])
 
-    created: list[Path] = []
     inserts: list[dict] = []
-    real_mkstemp = engine.tempfile.mkstemp
-
-    def tracking_mkstemp(*a, **k):
-        fd, name = real_mkstemp(*a, **k)
-        p = Path(name)
-        if "stream" in p.name or "vs-lf" in p.name:
-            created.append(p)
-        return fd, name
 
     def fake_concat(wavs, out_stem):
         out = tmp_path / f"{out_stem}.mp3"
@@ -86,14 +76,13 @@ def mock_pipeline(monkeypatch, tmp_path):
     def fake_probe(path, fmt="mp3"):
         return next(_durations, 3.0)
 
-    monkeypatch.setattr(engine.tempfile, "mkstemp", tracking_mkstemp)
     monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
     monkeypatch.setattr(engine._sinks, "probe_duration_s", fake_probe)
     monkeypatch.setattr(
         engine._sinks, "trim_chunk_silence_inplace", lambda *_, **__: None)
     monkeypatch.setattr(
         engine._db, "insert_render", lambda e: inserts.append(dict(e)))
-    return {"created": created, "inserts": inserts}
+    return {"created": created_wavs, "inserts": inserts}
 
 
 def test_mock_stream_one_chunk_per_fixture_and_tags(mock_pipeline):

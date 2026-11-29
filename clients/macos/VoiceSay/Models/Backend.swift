@@ -42,8 +42,7 @@ struct Backend: Identifiable, Hashable, Sendable, Decodable {
     }
 
     /// `label` with a trailing " (local)" stripped, so backend chips / picker
-    /// triggers / queue rows stay compact. Single source for the strip (was
-    /// duplicated inline in BackendSelector, VoicePickerSheet, RenderQueueView).
+    /// triggers / queue rows stay compact.
     var compactLabel: String {
         label.replacingOccurrences(of: " (local)", with: "")
     }
@@ -52,7 +51,7 @@ struct Backend: Identifiable, Hashable, Sendable, Decodable {
 /// Service-management descriptor reported by the daemon per backend. The app
 /// reads `kind` to decide how to drive on/off: launchd backends go through
 /// `launchctl bootstrap/bootout gui/$UID/<label>`; docker backends through
-/// `docker compose start/stop <composeService>`.
+/// `docker start/stop <container>`.
 struct BackendService: Hashable, Sendable, Decodable {
     let kind: String                  // "launchd" | "docker" | "none"
     let label: String?                // launchd label (→ ~/Library/LaunchAgents/<label>.plist)

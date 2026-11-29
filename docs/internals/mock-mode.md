@@ -51,9 +51,39 @@ fixture per chunk (wrapping by `i % len(fixtures)`):
   the chunk count (and total audio + render time). Default 2; `1` = one chunk
   per fixture (used by tests).
 
-The fixtures are **local-only and git-ignored** (`mock-fixtures/`): put a few
-WAVs there yourself (any earlier render's chunks will do). With no fixtures
-present a mock render errors clearly rather than producing silence.
+The fixtures are **local-only and git-ignored** (`mock-fixtures/`), so a fresh clone has
+none. With no fixtures present a mock render errors clearly rather than producing silence.
+Generate two with `ffmpeg` (already a requirement), from the repo root:
+
+```bash
+FIXTURES="${VOICE_SAY_MOCK_CHUNK_DIR:-daemon/mock-fixtures}"
+mkdir -p "$FIXTURES"
+for i in 0 1; do
+  ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=$((440 + 220 * i)):duration=1" \
+    -ar 24000 -ac 1 "$FIXTURES/chunk_0$i.wav"
+done
+```
+
+Any other WAVs work too, such as an earlier render's chunks. Fixtures are read once, when the
+first mock render runs, so create them before it.
+
+### Try it
+
+The `voice-say` CLI has no mock flag, so send the render over HTTP with `curl` while the
+daemon is running (`make run`). The `mock` flag makes the render skip the speech backend:
+
+```bash
+curl -s -X POST http://127.0.0.1:8890/render_longform \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "A mock render with no speech model.", "mock": true, "title": "Mock check"}'
+voice-say history --limit 1
+voice-say search mock
+```
+
+The reply is the new row, tagged `mock`, and the same row shows up in `history` and `search`.
+A mock render writes a real row and a real file into your library, so use a scratch
+`VOICE_SAY_DATA_ROOT` (and `VOICE_SAY_PORT` with a matching `VOICE_SAY_DAEMON_URL` for the CLI)
+if you do not want it there.
 
 ### Predicted duration
 

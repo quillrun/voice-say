@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 import voice_say._db as _db
 import voice_say.progress as progress
 import voice_say.retention as retention
@@ -163,3 +165,36 @@ async def test_a_bundled_relative_archive_path_resolves_against_the_data_root(is
         r = await cli.get("/audio/ts-rel")
         assert r.status == 200
     assert _db.library()["renders"] == 1
+
+
+def _point_row_at(ts: str, path: Path) -> None:
+    with _db._c() as conn:
+        conn.execute("UPDATE renders SET archive_path=? WHERE ts=?", (str(path), ts))
+
+
+@pytest.mark.parametrize("purge", [True, False])
+def test_a_row_pointing_outside_the_archive_is_left_alone(isolated_paths, tmp_path, purge):
+    _seed_entry(isolated_paths, "ts-out", "voice-out.mp3")
+    outside = tmp_path / "elsewhere" / "precious.mp3"
+    outside.parent.mkdir()
+    outside.write_bytes(b"keep")
+    _point_row_at("ts-out", outside)
+    progress.write("ts-out", played_s=10.0, completed=True)
+    _make_stale("ts-out")
+
+    r = retention.run(cold_days=180, purge=purge)
+    assert r.cold_purged == 0 and r.cold_tiered == 0
+    assert outside.exists()
+
+
+def test_purge_deletes_audio_the_monthly_job_already_moved_to_cold(isolated_paths):
+    audio = _seed_entry(isolated_paths, "ts-cold", "voice-cold.mp3")
+    progress.write("ts-cold", played_s=10.0, completed=True)
+    _make_stale("ts-cold")
+    retention.run(cold_days=180)
+    cold_audio = isolated_paths["archive"] / ".cold" / "2025" / "01" / "voice-cold.mp3"
+    assert cold_audio.exists() and not audio.exists()
+
+    r = retention.run(cold_days=180, purge=True)
+    assert r.cold_purged == 1
+    assert not cold_audio.exists()

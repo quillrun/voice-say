@@ -50,7 +50,7 @@ Install, from the repo root after `make setup`:
         <key>VOICE_SAY_PORT</key>
         <string>8890</string>
         <!-- Optional: set VOICE_SAY_DATA_ROOT to override the data dir
-             (default: data_root in config.local.toml, ./data = daemon/data).
+             (default: data_root in config.local.toml, ~/.local/share/voice-say).
         <key>VOICE_SAY_DATA_ROOT</key>
         <string>/path/to/data</string>
         -->

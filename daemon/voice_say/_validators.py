@@ -1,6 +1,6 @@
 """Request-shape helpers shared across route modules.
 
-Centralizes the four patterns every handler needs:
+Centralizes the patterns every handler needs:
   - `json_error(stage, message, status)` — error envelope builder
   - `parse_json(request)` — JSON body parse with a typed error response
   - `stage_to_status(stage)` — RenderError stage → HTTP status mapping
@@ -19,8 +19,15 @@ from aiohttp import web
 def json_error(stage: str, message: str, status: int = 500) -> web.Response:
     """Canonical `{error, message}` envelope for Response-returning handlers.
     The raise-path coercion guards (parse_json / typed_list_of_str /
-    typed_number) build the same envelope inline."""
+    typed_number) raise the same envelope through `_bad_request`."""
     return web.json_response({"error": stage, "message": message}, status=status)
+
+
+def _bad_request(message: str) -> web.HTTPBadRequest:
+    return web.HTTPBadRequest(
+        text=json.dumps({"error": "request", "message": message}),
+        content_type="application/json",
+    )
 
 
 async def parse_json(request: web.Request) -> dict[str, Any]:
@@ -28,16 +35,14 @@ async def parse_json(request: web.Request) -> dict[str, Any]:
     standard error envelope on parse failure or non-object body."""
     try:
         body = await request.json()
+    except web.HTTPRequestEntityTooLarge as exc:
+        exc.text = json.dumps({"error": "request", "message": "request body too large"})
+        exc.content_type = "application/json"
+        raise
     except Exception as exc:  # noqa: BLE001
-        raise web.HTTPBadRequest(
-            text=json.dumps({"error": "request", "message": f"bad JSON: {exc}"}),
-            content_type="application/json",
-        ) from exc
+        raise _bad_request(f"bad JSON: {exc}") from exc
     if not isinstance(body, dict):
-        raise web.HTTPBadRequest(
-            text='{"error":"request","message":"body must be a JSON object"}',
-            content_type="application/json",
-        )
+        raise _bad_request("body must be a JSON object")
     return body
 
 
@@ -47,10 +52,7 @@ def typed_of(value: Any, field: str, kind: type, what: str) -> Any:
     true, an int `text` must not reach str methods)."""
     if value is None or isinstance(value, kind):
         return value
-    raise web.HTTPBadRequest(
-        text=json.dumps({"error": "request", "message": f"{field} must be {what}"}),
-        content_type="application/json",
-    )
+    raise _bad_request(f"{field} must be {what}")
 
 
 def stage_to_status(stage: str) -> int:
@@ -71,15 +73,9 @@ def typed_list_of_str(value: Any, field: str) -> list[str] | None:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise web.HTTPBadRequest(
-            text=f'{{"error":"request","message":"\\u0027{field}\\u0027 must be a list of strings"}}',
-            content_type="application/json",
-        )
+        raise _bad_request(f"'{field}' must be a list of strings")
     if not all(isinstance(t, str) for t in value):
-        raise web.HTTPBadRequest(
-            text=f'{{"error":"request","message":"every element of \\u0027{field}\\u0027 must be a string"}}',
-            content_type="application/json",
-        )
+        raise _bad_request(f"every element of '{field}' must be a string")
     return value
 
 
@@ -90,8 +86,5 @@ def typed_number(value: Any, field: str, default: float | None = None) -> float 
     if value is None:
         return default
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise web.HTTPBadRequest(
-            text=f'{{"error":"request","message":"{field} must be a number"}}',
-            content_type="application/json",
-        )
+        raise _bad_request(f"{field} must be a number")
     return float(value)

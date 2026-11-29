@@ -98,7 +98,7 @@ flowchart LR
     R["render(text)"] --> STEM["shared stem"]
 
     subgraph Disk["audio on disk (permanent)"]
-        A["audio\n./data/voice-archive/YYYY/MM/&lt;stem&gt;.{mp3|wav}\n(referenced by archive_path)"]
+        A["audio\n~/.local/share/voice-say/voice-archive/YYYY/MM/&lt;stem&gt;.{mp3|wav}\n(referenced by archive_path)"]
     end
 
     subgraph DB["SQLite store — voice.db (WAL)"]
@@ -156,7 +156,7 @@ flowchart TD
     ENV["environment variables\n(highest precedence)"] --> RESOLVE["effective config\n(read at boot, served via GET /config)"]
     LOCAL["config.local.toml\n(local override, gitignored)"] --> RESOLVE
     EXAMPLE["config.example.toml\n(committed generic defaults)"] --> RESOLVE
-    RESOLVE --> KEYS["data_root (committed default ./data;\n~/.local/share/voice-say is the in-code fallback),\nvoice.db at &lt;data_root&gt;/voice.db,\ndefault_backend=kokoro,\ndefault_voice=default,\nsay_threshold_chars=280,\nallowed_tags=[] (open), daemon_port=8890"]
+    RESOLVE --> KEYS["data_root (default ~/.local/share/voice-say),\nvoice.db at &lt;data_root&gt;/voice.db,\ndefault_backend=kokoro,\ndefault_voice=default,\nsay_threshold_chars=280,\nallowed_tags=[] (open), daemon_port=8890"]
 ```
 
 ---
@@ -239,7 +239,7 @@ a larger `longform_chunk_max`; capped at **40** chunks), renders chunks serially
 **gapless-concats** them into **one** audio file plus **one** `renders` row —
 so a long episode lands as a single archive artefact, not N fragments. Before
 the concat, each chunk's leading + trailing silence is trimmed to a uniform
-~210 ms seam pause, **except the final chunk** which keeps its natural trailing
+~210 ms seam pause (padded to 0.53 s in the archive), **except the final chunk** which keeps its natural trailing
 tail so the last word's soft decay isn't clipped. In `mode="stream"` the daemon
 also broadcasts `episode_start` / `chunk_ready` / `episode_complete` over SSE so
 a client can play and read while the render is still in flight. The macOS app
@@ -287,10 +287,10 @@ sequenceDiagram
     D->>FS: gapless-concat chunks -> ONE audio file
     alt POST /episode/{id}/finalize (save-and-stop)
         D->>DB: INSERT one renders row (tag=draft)<br/>+ resume_full_text + resume_char_offset
-        D-->>S: event: episode_complete {ts, total_s, save_and_stop=true}
+        D-->>S: event: episode_complete {ts, duration_s, save_and_stop=true}
     else ran to completion
         D->>DB: INSERT one renders row (full text + archive_path)
-        D-->>S: event: episode_complete {ts, total_s}
+        D-->>S: event: episode_complete {ts, duration_s}
     end
     D-->>C: 200 + entry dict
     Note over S: macOS streaming card plays + read-while-rendering reader follows render-head
@@ -309,7 +309,7 @@ sequenceDiagram
         D->>FS: gapless-concat [draft audio + new chunks] -> ONE audio file
         D->>DB: INSERT ONE new canonical row
         D->>DB: supersede the draft (overlay deleted=true)
-        D-->>S: event: episode_complete {ts, total_s}
+        D-->>S: event: episode_complete {ts, duration_s}
         D-->>C: 200 + entry dict
     end
 ```

@@ -24,7 +24,7 @@ flowchart TD
 
 | Key | Default | Meaning |
 |---|---|---|
-| `data_root` | `./data` (committed default, so `daemon/data`: a relative path counts from the config file's directory, or from the shell's for `VOICE_SAY_DATA_ROOT`; the in-code fallback when no TOML is present is `~/.local/share/voice-say`) | Where the permanent audio archive and the `voice.db` SQLite store live. |
+| `data_root` | `~/.local/share/voice-say` (the committed default, also the in-code fallback when no TOML is present; a relative path counts from the config file's directory, or from the shell's for `VOICE_SAY_DATA_ROOT`) | Where the permanent audio archive and the `voice.db` SQLite store live. |
 | `default_backend` | `kokoro` | Backend used when a render does not name one. Writable at runtime — see below. |
 | `default_voice` | `default` | Voice used when a render does not name one (`default` = the backend picks its own). Writable at runtime — see below. |
 | `say_threshold_chars` | `280` | Renders with `chars <= say_threshold_chars` are classified as `kind="say"` (short utterances/status pings); longer renders are `kind="render"`. |
@@ -102,7 +102,7 @@ example:
 # config.local.toml — machine-local overrides (do not commit).
 
 # Where the audio archive + voice.db SQLite store live.
-data_root = "./data"
+data_root = "~/.local/share/voice-say"
 
 # Default backend + voice used when a render does not specify them.
 default_backend = "kokoro"
@@ -181,7 +181,7 @@ VOICE_SAY_DEFAULT_VOICE=default VOICE_SAY_DATA_ROOT=~/.local/share/voice-say mak
 
 ## Your own settings stay out of the repo
 
-Everything committed is generic: the `kokoro` default, a relative `./data`, the
+Everything committed is generic: the `kokoro` default, a `~/.local/share/voice-say` data root, the
 `daemon/launchd/*.plist.example` templates. What is specific to your machine
 lives in files git ignores, so a pull or a pull request never carries it:
 
