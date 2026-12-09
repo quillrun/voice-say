@@ -3,6 +3,11 @@
 All notable changes to voice-say are documented here. Format roughly follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.1.1 — 2026-12-10
+
+### Changed
+- Quickstart: a Nativ path that skips espeak-ng and Kokoro, with Nativ as the daemon's default backend. The Nativ setup doc says how to make it the default and where its entry lives for a changed port.
+
 ## 2.1.0 — 2026-12-10
 
 ### Added

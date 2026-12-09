@@ -71,8 +71,11 @@ from GitHub. Loading the model takes ~8 s on an M2 Pro (16 GB), then under a sec
 `nativ`: Pocket TTS in the [Nativ](https://runnativ.ai) app, no terminal needed. In Nativ,
 open Models, find Pocket TTS and download it. Nativ serves it on `127.0.0.1:8080` while the
 app is open, and VoiceSay lists Nativ under Settings → voice provider with its eight voices
-(Alba by default). If you changed Nativ's server port, copy the `nativ` entry from
-`DEFAULT_BACKENDS` into a catalog file (below) with your port.
+(Alba by default). To make Nativ the default for the CLI and agents too, start the daemon
+with `VOICE_SAY_DEFAULT_BACKEND=nativ make run` (or set `default_backend = "nativ"` in
+`daemon/config.local.toml`). If you changed Nativ's server port, copy the `nativ` entry from
+`DEFAULT_BACKENDS` in `daemon/voice_say/config.py` into a catalog file (below) with your port.
+A catalog file replaces the built-in entries, so keep any others you use.
 
 ## Adding a backend
 

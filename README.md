@@ -82,6 +82,13 @@ voice-say render "Hello from voice-say"   # terminal 3: the first render downloa
 make app              # optional: build the macOS app → clients/macos/build/VoiceSay.app
 ```
 
+With [Nativ](https://runnativ.ai) as the voice instead of Kokoro, leave out `espeak-ng`, `make kokoro` and `make kokoro-run`. Download Pocket TTS in the Nativ app and keep Nativ open, then:
+
+```bash
+VOICE_SAY_DEFAULT_BACKEND=nativ make run   # terminal 1: the daemon, speaking through Nativ on 127.0.0.1:8080
+voice-say render "Hello from Nativ"        # terminal 2
+```
+
 The daemon and the speech backend are separate processes; check both with
 `curl 'http://127.0.0.1:8890/health?deep=1'`. Renders use the configured default backend/voice
 and play immediately — saved to your archive automatically. No account, no keys. The first render
