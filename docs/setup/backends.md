@@ -1,6 +1,6 @@
 # Backends
 
-The TTS backends behind voice-say: the default (Kokoro on mlx-audio), how to add any
+The TTS backends behind voice-say: the default (Kokoro on mlx-audio), Nativ, how to add any
 OpenAI-compatible speech server, the catalog fields, and inline `[emotion]` tag handling.
 
 A **backend** is a local HTTP service that turns text into audio. The daemon does
@@ -42,7 +42,7 @@ flowchart LR
 
 ## The default: Kokoro on mlx-audio
 
-The committed catalog (`daemon/voice_say/config.py` `DEFAULT_BACKENDS`) has one entry,
+The committed catalog (`daemon/voice_say/config.py` `DEFAULT_BACKENDS`) starts with
 `kokoro`: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) served by
 [mlx-audio](https://github.com/Neywa-Labs/mlx-audio)'s server on Apple Silicon.
 `make kokoro` runs the lines below (pinned to the versions measured together:
@@ -65,6 +65,14 @@ The first render downloads the model from Hugging Face (`mlx-community/Kokoro-82
 355 MB with its voice packs) and, for misaki, a spaCy English model (`en_core_web_sm`, about 13 MB)
 from GitHub. Loading the model takes ~8 s on an M2 Pro (16 GB), then under a second for a short line. Voices (`af_heart`,
 `bm_george`, …) come from the server; `voice-say voices kokoro` lists them.
+
+## Built in: Nativ
+
+`nativ`: Pocket TTS in the [Nativ](https://runnativ.ai) app, no terminal needed. In Nativ,
+open Models, find Pocket TTS and download it. Nativ serves it on `127.0.0.1:8080` while the
+app is open, and VoiceSay lists Nativ under Settings → voice provider with its eight voices
+(Alba by default). If you changed Nativ's server port, copy the `nativ` entry from
+`DEFAULT_BACKENDS` into a catalog file (below) with your port.
 
 ## Adding a backend
 

@@ -141,14 +141,19 @@ async def test_read_history_round_trip(isolated_paths, mock_backend):
 
 def test_list_backends_shape():
     """The committed catalog is Kokoro on mlx-audio's server, written as the
-    short form: url + model, voices left to the server."""
+    short form (url + model, voices left to the server), and Pocket TTS in the
+    Nativ app on its default port, with the voices listed."""
     backends = engine.list_backends()
-    assert [b["id"] for b in backends] == ["kokoro"]
-    (k,) = backends
+    assert [b["id"] for b in backends] == ["kokoro", "nativ"]
+    k, n = backends
     assert (k["url"], k["port"], k["output_format"]) == ("http://127.0.0.1:8000", 8000, "wav")
     assert k["model"] == "mlx-community/Kokoro-82M-bf16"
     assert k["default_voice"] == "af_heart" and k["supports_speed"] is True
     assert engine.BACKENDS["kokoro"].lists_voices
+    assert (n["url"], n["model"], n["default_voice"]) == (
+        "http://127.0.0.1:8080", "mlx-community/pocket-tts", "alba")
+    assert not engine.BACKENDS["nativ"].lists_voices
+    assert len(engine.BACKENDS["nativ"].voices) == 8
 
 
 def test_catalog_entry_forms():

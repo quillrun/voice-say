@@ -3,6 +3,11 @@
 All notable changes to voice-say are documented here. Format roughly follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.1.0 — 2026-12-10
+
+### Added
+- Nativ built in as a voice provider: Pocket TTS in the [Nativ](https://runnativ.ai) app on its default port 8080, eight voices. Download Pocket TTS in Nativ, then pick Nativ in Settings.
+
 ## 2.0.2 — 2026-11-29
 
 ### Added

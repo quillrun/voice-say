@@ -213,7 +213,7 @@ CORS_ORIGIN: str | None = _resolve_cors_origin(_val("cors_origins", "VOICE_SAY_C
 
 
 #
-# Out-of-the-box backend: Kokoro-82M (Apache-2.0) on mlx-audio's
+# Out-of-the-box backends: Kokoro-82M (Apache-2.0) on mlx-audio's
 # OpenAI-compatible server, started by hand or by launchd:
 #   pip install "mlx-audio[server]" "misaki[en]"; python -m mlx_audio.server --port 8000
 # (macOS: see docs/setup/backends.md for the espeak-ng step).
@@ -231,6 +231,20 @@ DEFAULT_BACKENDS: dict[str, dict[str, Any]] = {
         "supports_speed": True,
         "accent": "#6ea8ff",
         "output_format": "wav",
+    },
+    # Pocket TTS in the Nativ app (runnativ.ai), whose server is up while the
+    # app is open, on 127.0.0.1:8080 unless changed in its settings. Nativ does
+    # not answer GET /v1/audio/voices, so the voices are listed here.
+    "nativ": {
+        "label": "Nativ",
+        "url": "http://127.0.0.1:8080",
+        "model": "mlx-community/pocket-tts",
+        "default_voice": "alba",
+        "voices": ["alba", "jean", "marius", "javert",
+                   "fantine", "cosette", "eponine", "azelma"],
+        # Short requests, so the first audio of a streamed render starts in
+        # about 3 s (measured on the how-to article, 12-09).
+        "longform_chunk_max": 250,
     },
 }
 

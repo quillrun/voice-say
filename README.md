@@ -94,7 +94,8 @@ OpenAI-compatible `POST /v1/audio/speech` contract. The default is Kokoro-82M (A
 [mlx-audio](https://github.com/Neywa-Labs/mlx-audio)'s server, installed by `make kokoro`. Any other
 compatible server is an entry with two fields (`url` and `model`); voices are asked from the server when
 it lists them. The same mlx-audio server runs its other speech models too: an entry with the same `url`
-and another `model`, such as Qwen3-TTS. See [docs/setup/backends.md](docs/setup/backends.md).
+and another `model`, such as Qwen3-TTS. [Nativ](https://runnativ.ai) is built in: download Pocket TTS in
+the Nativ app, then pick Nativ in VoiceSay's Settings. See [docs/setup/backends.md](docs/setup/backends.md).
 
 ## Documentation
 
