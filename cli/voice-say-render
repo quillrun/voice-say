@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # voice-say render — make audio through the local voice-say stack: render, save
-# to the library, play headlessly (mpv). The library: `voice-say --help`.
+# to the library, play headlessly (mpv, else macOS's afplay). The library: `voice-say --help`.
 # (This script runs as `voice-say render`; it is not installed on PATH.)
 #
 #   voice-say render "a sentence"                      render + play
@@ -37,7 +37,7 @@
 # Pronunciation fixes live in the daemon config ([pronounce]), not in the text.
 #
 # Exit: 2 no text or unreadable --file · 3 render failed or cancelled (stderr names the stage / kept draft) ·
-#   4 refused (flag, title, tag, --episode, mpv missing) · 6 daemon down
+#   4 refused (flag, title, tag, --episode, no player) · 6 daemon down
 #   (start it with `make run` in the voice-say repo) · 7 timed out
 #   (a render that started still lands in the library — check voice-say history).
 #
@@ -46,7 +46,9 @@
 #
 # Daemon: ${VOICE_SAY_DAEMON_URL:-http://127.0.0.1:8890} owns the render, the
 # archive and the voice.db row; this script POSTs and plays. Playback: mpv with
-# an IPC socket at $TMPDIR/voice-mpv.sock, driven by voice-ctl.
+# an IPC socket at $TMPDIR/voice-mpv.sock, driven by voice-ctl. Without mpv,
+# macOS's afplay plays it (voice-ctl stop works, toggle and seek need mpv).
+# --fast streams raw PCM, which only mpv reads.
 
 set -euo pipefail
 # Inline Python runs with -I so modules in the caller's directory are never imported.
@@ -138,11 +140,17 @@ done
 # unless an explicit --backend= was given.
 FAST_BACKEND="${VOICE_SAY_RENDER_FAST_BACKEND:-}"
 
-# --help, --no-play and the playback controls need no mpv: check only what this run uses.
+# --help, --no-play and the playback controls need no player: check only what this run uses.
 need_voice_ctl() { [ -x "$VOICE_CTL" ] || { echo "ERR: voice-ctl not found at $VOICE_CTL" >&2; exit 4; }; }
 [ "$ACTION" != "render" ] && need_voice_ctl
+STREAMS_FAST=0
+[ "${FAST:-}" = "1" ] && [ -z "${BACKEND_EXPLICIT:-}" ] && STREAMS_FAST=1
+PLAYER=""
 if [ "$ACTION" = "render" ] && [ "$PLAY" = "1" ]; then
-  command -v mpv >/dev/null 2>&1 || { echo "ERR: mpv not installed (brew install mpv), or pass --no-play" >&2; exit 4; }
+  if command -v mpv >/dev/null 2>&1; then PLAYER=mpv
+  elif [ "$STREAMS_FAST" = "0" ] && command -v afplay >/dev/null 2>&1; then PLAYER=afplay
+  else echo "ERR: playing this needs mpv (brew install mpv), or pass --no-play" >&2; exit 4
+  fi
   need_voice_ctl
 fi
 
@@ -204,7 +212,7 @@ fi
 # --fast → instant streaming straight to the player (low time-to-first-audio), bypassing the
 # daemon archive. Explicit --backend= overrides --fast and keeps the archived daemon path.
 # (Title/tags/series/episode don't apply to the streaming preview — use --backend=<id> for an archived render.)
-if [ "${FAST:-}" = "1" ] && [ -z "${BACKEND_EXPLICIT:-}" ]; then
+if [ "$STREAMS_FAST" = "1" ]; then
   GSTREAM="$(dirname "$0")/voice-say-stream"
   if [ -x "$GSTREAM" ]; then
     [ -n "$TITLE$SERIES$EPISODE" ] && echo "note: --fast streams without archiving; --title/--series/--episode ignored" >&2
@@ -396,13 +404,19 @@ if [ "$PLAY" = "1" ]; then
 
   "$VOICE_CTL" stop >/dev/null 2>&1 || true
 
-  MPV_LOG="$RUN_DIR/voice-mpv.log"
-  mpv --no-video --really-quiet \
-      --input-ipc-server="$MPV_SOCK" \
-      "$OUT" >"$MPV_LOG" 2>&1 &
-  MPV_PID=$!
-  echo "$MPV_PID" > "$PID_FILE"
-  note "playing pid=$MPV_PID socket=$MPV_SOCK file=$OUT — voice-ctl toggle | seek ±N | stop"
+  PLAYER_LOG="$RUN_DIR/voice-mpv.log"
+  if [ "$PLAYER" = "mpv" ]; then
+    mpv --no-video --really-quiet \
+        --input-ipc-server="$MPV_SOCK" \
+        "$OUT" >"$PLAYER_LOG" 2>&1 &
+    PLAYER_PID=$!
+    note "playing pid=$PLAYER_PID socket=$MPV_SOCK file=$OUT — voice-ctl toggle | seek ±N | stop"
+  else
+    afplay "$OUT" >"$PLAYER_LOG" 2>&1 &
+    PLAYER_PID=$!
+    note "playing pid=$PLAYER_PID file=$OUT with afplay — voice-ctl stop (toggle and seek need mpv)"
+  fi
+  echo "$PLAYER_PID" > "$PID_FILE"
 fi
 
 if [ "$JSON" = "1" ]; then

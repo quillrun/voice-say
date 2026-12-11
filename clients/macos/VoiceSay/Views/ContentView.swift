@@ -68,10 +68,11 @@ struct ContentView: View {
                 if !health.healthOK {
                     daemonDownBanner
                 }
-                // A failed history fetch while the daemon is known down says
-                // the same thing as the banner above: show one of them.
+                // A failed history fetch says something only while the daemon
+                // answers: while it is down the banner above says it, and while
+                // it starts the fetch is retried once it connects.
                 if let err = store.lastError,
-                   health.healthOK || !err.hasPrefix(HistoryStore.fetchErrorPrefix) {
+                   health.daemon == .up || !err.hasPrefix(HistoryStore.fetchErrorPrefix) {
                     errorBanner(err)
                 }
                 HStack(alignment: .top, spacing: 0) {
@@ -294,7 +295,7 @@ struct ContentView: View {
                 .foregroundStyle(Tokens.del)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
-            if DaemonController.agentInstalled {
+            if DaemonController.agentInstalled || DaemonController.appRunsDaemon {
                 Button("Settings") { router.open(.settings) }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))

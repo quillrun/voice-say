@@ -95,8 +95,16 @@ playing_without_socat() {
   [ -S "$MPV_SOCK" ] || [ -f "$PID_FILE" ]
 }
 
+playing_with_afplay() {
+  [ -f "$PID_FILE" ] || return 1
+  case "$(ps -p "$(cat "$PID_FILE")" -o comm= 2>/dev/null)" in *afplay) return 0 ;; esac
+  return 1
+}
+
 no_playback_message() {
-  if playing_without_socat; then
+  if playing_with_afplay; then
+    echo "afplay cannot pause or seek: that needs mpv (brew install mpv). voice-ctl stop ends it" >&2
+  elif playing_without_socat; then
     echo "socat not installed (brew install socat)" >&2
   else
     echo "no playback" >&2
@@ -150,9 +158,9 @@ case "$cmd" in
     ipc '{"command":["quit"]}' && stopped=1
     if [ -f "$PID_FILE" ]; then
       pid=$(cat "$PID_FILE")
-      # Only an mpv: the pid may belong to another process by now.
+      # Only our player: the pid may belong to another process by now.
       case "$(ps -p "$pid" -o comm= 2>/dev/null)" in
-        *mpv) kill "$pid" 2>/dev/null && stopped=1 ;;
+        *mpv|*afplay) kill "$pid" 2>/dev/null && stopped=1 ;;
       esac
       rm -f "$PID_FILE"
     fi

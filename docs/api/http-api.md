@@ -33,7 +33,7 @@ flowchart LR
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/render` | Render text to speech; returns the entry dict |
-| POST | `/render_longform` | Chunked longform render → one concatenated mp3 + one renders row |
+| POST | `/render_longform` | Chunked longform render → one concatenated m4a + one renders row |
 | POST | `/episode/resume` | Continue a save-and-stop draft into one new merged row |
 | POST | `/episode/{id}/cancel` | Cancel an in-flight streaming episode |
 | POST | `/episode/{id}/finalize` | Stop-and-save an in-flight streaming episode (save_and_stop) |
@@ -140,7 +140,7 @@ curl -sS -X POST http://127.0.0.1:8890/render \
 ## POST /render_longform
 
 Render a long text by chunking it, synthesizing each chunk, then concatenating the
-results into a **single** mp3 plus **one** `renders` row — the same atomic contract as
+results into a **single** m4a (AAC) plus **one** `renders` row — the same atomic contract as
 `/render`, just composed from many chunks. Accepts the same body fields as `/render`
 (`text`, `backend`, `voice`, `speed`, `tags`) plus one extra:
 
@@ -149,7 +149,7 @@ results into a **single** mp3 plus **one** `renders` row — the same atomic con
 | `mode` | string | no | `"stream"` | Both return the finished entry dict. `"stream"` also broadcasts progressive episode events (`episode_start` / `chunk_ready` / `episode_complete`) over `/events`, so the app shows the render live — whoever started it — and can play before it finishes. `"sequential"` broadcasts nothing until the row lands. An unknown value is rejected with `400` (`error: "request"`). |
 | `client_ref` | string | no | — | Echoed on this episode's `episode_start` event (≤ 64 chars), so a client can tell its own episode from one another client started. |
 
-Whatever the mode, the output always lands as a single concatenated mp3 and one
+Whatever the mode, the output always lands as a single concatenated m4a (the joined wav where `afconvert` is missing) and one
 `renders` row; `mode` only changes whether per-chunk SSE events are emitted along the
 way. A `200` response carries the canonical entry dict (identical shape to `/render`).
 Text that splits into more than `longform_max_chunks` (default 40) chunks is rejected
@@ -173,7 +173,7 @@ In `mode: "stream"`, the episode can be steered while it is in flight:
   (`error: "not_found"`) if the id is not a currently rendering episode; `409`
   (`error: "conflict"`) once its chunks are done and the row is being saved.
 - **`POST /episode/{id}/finalize`** — stop-and-save: finish the in-flight chunk, stop
-  starting new ones, then concatenate what exists into the one canonical mp3 + row and
+  starting new ones, then concatenate what exists into the one canonical m4a + row and
   emit the normal `episode_complete`. On save-and-stop the resulting row is tagged
   `"draft"` (the macOS app lists it under **Rendering** as a paused draft) and a **resume boundary**
   is persisted on the row — `resume_full_text` (the whole episode text) plus
@@ -205,7 +205,7 @@ curl -sS -X POST http://127.0.0.1:8890/render_longform \
 Continue a **save-and-stop draft** (a row finalized early via
 `POST /episode/{id}/finalize`) into one new merged render. The daemon chunks only the
 not-yet-rendered tail of the draft's stored `resume_full_text` (from
-`resume_char_offset`, a clean chunk seam), renders **only** that tail, then concatenates `[draft mp3 + new chunks]` into **one** new canonical
+`resume_char_offset`, a clean chunk seam), renders **only** that tail, then concatenates `[draft audio + new chunks]` into **one** new canonical
 `renders` row — and supersedes the draft (its overlay is soft-deleted, `deleted=true`,
 so the app shows only the live continuation). The new row's audio is a strict superset
 of the draft's.
@@ -240,7 +240,7 @@ The canonical **entry dict** for the new merged row (identical shape to `/render
 | 400 | Missing/empty `from_ts`; the `ts` is unknown; the row is **not a resumable draft** (`resume_full_text` is NULL), the draft was superseded or deleted, or nothing is left to render (draft already complete) | `request` |
 | 409 | A resume of the **same** draft is already in flight — double-click / retry guard; only one in-flight resume per draft is allowed | `conflict` |
 | 502 | Upstream speech backend failed while rendering the remainder | `tts` |
-| 500 | Local filesystem / database failure (e.g. the draft mp3 is missing) or unexpected error | `archive` / `db` / `internal` |
+| 500 | Local filesystem / database failure (e.g. the draft audio is missing) or unexpected error | `archive` / `db` / `internal` |
 
 ### curl
 
@@ -640,7 +640,7 @@ Stream the rendered audio file for a render.
 
 ### Response — `200 OK`
 
-Binary audio. `Content-Type` matches the render format: `audio/mpeg` (mp3), `audio/wav` (wav), `audio/L16` (pcm), or `application/octet-stream` as a safe fallback. `Content-Disposition: inline` carries the filename.
+Binary audio. `Content-Type` matches the render format: `audio/mpeg` (mp3), `audio/mp4` (m4a), `audio/wav` (wav), `audio/L16` (pcm), or `application/octet-stream` as a safe fallback. `Content-Disposition: inline` carries the filename.
 
 ### Path-traversal guard
 

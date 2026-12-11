@@ -163,6 +163,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
     }
 
+    /// Starts the daemon when the app runs it itself (no LaunchAgent).
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { await DaemonController.startOnLaunch() }
+    }
+
     /// Dock-click reopen path. macOS calls this when the user clicks the
     /// dock icon (or `open` is invoked) and the app has no visible windows.
     /// We forward to the standard "New" menu action, which the WindowGroup
@@ -187,6 +192,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// when there's no SceneStorage to restore.
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// The daemon the app started for itself stops with the app.
+    func applicationWillTerminate(_ notification: Notification) {
+        DaemonController.stopChildOnQuit()
     }
 
     private func spawnWindow() {

@@ -10,7 +10,7 @@ database row.
 
 A longform/streaming render obeys the same two-artefact contract: even though it
 is chunked internally and rendered chunk-by-chunk, it collapses to exactly one
-audio file (always `mp3`, regardless of the backend's native container) and one
+audio file (`m4a` AAC on macOS, `wav` where `afconvert` is missing, regardless of the backend's native container. Rows from before 2.2 are `mp3`) and one
 append-only `renders` row — indistinguishable downstream from a single-shot
 render.
 

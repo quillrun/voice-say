@@ -50,7 +50,8 @@ esac
 
 echo
 echo "next steps:"
-echo "  1. the default backend (from the repo root): make kokoro, then make kokoro-run"
+echo "  1. a speech backend: the Nativ app with Pocket TTS downloaded and open,"
+echo "       or Kokoro (from the repo root): make kokoro, then make kokoro-run"
 echo "       (any other backend: docs/setup/backends.md)"
-echo "     the daemon, in another terminal:          make run"
+echo "     the daemon, in another terminal:  make run   (with Nativ: VOICE_SAY_DEFAULT_BACKEND=nativ make run)"
 echo "  2. render something:                 voice-say render \"hello world\"   (library: voice-say history)"

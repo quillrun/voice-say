@@ -2,12 +2,11 @@
 
 Exercises `engine.render_longform`: multi-paragraph text → chunked → each
 chunk rendered SERIALLY to WAV against a mock TTS → gapless concat into
-ONE mp3 → exactly ONE archive file + ONE db row.
+ONE archive file (m4a, or wav off macOS) + ONE db row.
 
 The mock TTS returns a small but VALID 24 kHz mono PCM WAV (backend
-emit 24 kHz mono) so the real local ffmpeg concat→mp3 runs end to end —
-mocking ffmpeg's PCM math would prove nothing. ffmpeg/ffprobe are at
-/opt/homebrew/bin.
+emit 24 kHz mono) so the real concat and encode run end to end —
+mocking the PCM math would prove nothing.
 
 Run:
   cd system/services/voice-say/daemon
@@ -18,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import io
-import shutil
 import struct
 import wave
 from pathlib import Path
@@ -96,16 +94,6 @@ def mock_backend(monkeypatch, mock_tts, make_backend):
     return fake
 
 
-@pytest.fixture(autouse=True)
-def _require_ffmpeg():
-    """Skip the whole module if the real ffmpeg/ffprobe aren't installed —
-    the concat path is exercised end to end against local binaries."""
-    if not (shutil.which(_sinks.FFMPEG) or Path(_sinks.FFMPEG).exists()):
-        pytest.skip("ffmpeg not available at /opt/homebrew/bin")
-    if not (shutil.which(_sinks.FFPROBE) or Path(_sinks.FFPROBE).exists()):
-        pytest.skip("ffprobe not available at /opt/homebrew/bin")
-
-
 def test_chunker_splits_multi_para_into_three():
     """The multi-paragraph fixture must split into exactly 3 chunks
     (one per ~1000-char paragraph; any pair exceeds the 1200 ceiling)."""
@@ -140,11 +128,12 @@ async def test_render_longform_one_entry_one_row(isolated_paths, mock_backend):
     assert rows[0]["ts"] == entry["ts"]
     assert _db.get_render(entry["ts"]) is not None
 
-    # One archive file, mp3, present on disk.
+    # One archive file, AAC m4a (wav where afconvert is missing), on disk.
     audio = Path(entry["archive_path"])
     assert audio.is_file()
-    assert audio.suffix == ".mp3"
-    assert entry["format"] == "mp3"
+    expected = "m4a" if Path(_sinks.AFCONVERT).exists() else "wav"
+    assert audio.suffix == f".{expected}"
+    assert entry["format"] == expected
     assert entry["tags"] == ["longform"]
     # Full transcript persisted untruncated.
     assert _db.get_render(entry["ts"])["text"] == entry["text"]
@@ -162,12 +151,12 @@ async def test_render_longform_duration_exceeds_single_chunk(isolated_paths, moc
     # Concatenated >= n_chunks * single (minus encoder slack). Assert it's
     # clearly past a single chunk's duration.
     assert entry["duration_s"] > single * 1.5
-    # Sanity: roughly n_chunks chunks' worth (allow generous LAME slack).
+    # Sanity: roughly n_chunks chunks' worth (allow generous encoder slack).
     assert entry["duration_s"] > single * (n_chunks - 1)
 
 
 async def test_render_longform_cleans_up_temp_wavs(isolated_paths, mock_backend, tmp_path, monkeypatch):
-    """Per-chunk temp WAVs are deleted; only the final mp3 remains under
+    """Per-chunk temp WAVs are deleted; only the final archive remains under
     the archive tree. Redirect tempfile at a watched dir to count leftovers."""
     watch = tmp_path / "tmp-wavs"
     watch.mkdir()

@@ -6,7 +6,7 @@ fake (blocking / gated) so the test can deterministically request cancel or
 finalize WHILE the render is mid-flight — a concurrent POST /episode/<id>/...
 in production, modelled here as a direct registry call from the test task.
 
-Sinks (concat / probe / db insert) are stubbed so no ffmpeg / real voice.db is
+Sinks (concat / probe / db insert) are stubbed so no encoder / real voice.db is
 touched, mirroring test_render_longform_stream.py.
 """
 from __future__ import annotations
@@ -318,7 +318,7 @@ async def test_resume_round_trip_completes_one_row(stub_sinks, monkeypatch, tmp_
     # and the file exists for the concat-count assertion + finally cleanup.
     lead_wav = tmp_path / "lead.wav"
     lead_wav.write_bytes(b"RIFFlead-wav")
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav", lambda src: lead_wav)
+    monkeypatch.setattr(engine._sinks, "decode_to_wav", lambda src: lead_wav)
 
     # Capture the WAV count handed to concat.
     concat_calls: dict[str, int] = {}
@@ -329,7 +329,7 @@ async def test_resume_round_trip_completes_one_row(stub_sinks, monkeypatch, tmp_
         out.write_bytes(b"ID3resumed-mp3")
         return out
 
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", counting_concat)
+    monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", counting_concat)
 
     async def fast_tts(text, backend, voice, speed, client, response_format=None, chunk_index=None, mock=False, **_kw):
         return b"RIFFwav-resumed-chunk"
@@ -380,7 +380,7 @@ async def test_resume_already_complete_raises(stub_sinks, monkeypatch, tmp_path)
     row, _ = _seed_draft_row(
         monkeypatch, full_text=full, offset=len(full),  # whole text already rendered
         backend_id=backend_id, archive_path=draft_mp3)
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav",
+    monkeypatch.setattr(engine._sinks, "decode_to_wav",
                         lambda src: tmp_path / "never.wav")
     with pytest.raises(engine.RenderError) as ei:
         await engine.resume_longform(row["ts"], episode_registry=EpisodeRegistry())
@@ -422,7 +422,7 @@ async def test_resume_then_finalize_again_repersists_offset(stub_sinks, monkeypa
         backend_id=backend_id, archive_path=draft_mp3)
     lead_wav = tmp_path / "lead.wav"
     lead_wav.write_bytes(b"RIFFlead")
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav", lambda src: lead_wav)
+    monkeypatch.setattr(engine._sinks, "decode_to_wav", lambda src: lead_wav)
 
     captured: dict[str, str] = {}
     blocked = asyncio.Event()
@@ -611,7 +611,7 @@ async def test_resume_force_finalize_before_a_new_chunk_cancels(stub_sinks, monk
         backend_id=backend_id, archive_path=draft_mp3)
     lead_wav = tmp_path / "lead.wav"
     lead_wav.write_bytes(b"RIFFlead")
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav", lambda src: lead_wav)
+    monkeypatch.setattr(engine._sinks, "decode_to_wav", lambda src: lead_wav)
 
     captured: dict[str, str] = {}
     blocked = asyncio.Event()
@@ -656,7 +656,7 @@ async def test_resume_emits_prefix_audio_s(stub_sinks, monkeypatch, tmp_path):
     # prefix probe takes, so we can predict the emitted offset exactly. Capture
     # it BEFORE the resume: the engine's finally unlinks the prepend wav.
     expected = float(len(lead_wav.read_bytes())) / 10.0
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav", lambda src: lead_wav)
+    monkeypatch.setattr(engine._sinks, "decode_to_wav", lambda src: lead_wav)
 
     async def fast_tts(text, backend, voice, speed, client, response_format=None, chunk_index=None, mock=False, **_kw):
         return b"RIFFwav-resumed-chunk"

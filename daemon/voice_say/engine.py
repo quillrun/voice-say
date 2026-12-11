@@ -2,7 +2,7 @@
 
 Inputs: text + backend + voice + speed + tags.
 Outputs (atomic — all or nothing):
-  - audio file at  <data_root>/voice-archive/YYYY/MM/<stem>.{mp3,wav}
+  - audio file at  <data_root>/voice-archive/YYYY/MM/<stem>.{m4a,mp3,wav}
   - db row in      <data_root>/voice.db  (renders table, incl. full text)
 
 Returns the entry dict (the same shape the `renders` row stores).
@@ -519,7 +519,7 @@ async def _mock_synth(chunk_index: int) -> bytes:
 
 def _mock_fixture_durations() -> list[float]:
     """Per-fixture playback seconds, parsed from the WAV headers (stdlib `wave`,
-    no ffmpeg). A mock render replays these FIXED fixtures regardless of the
+    no decoder). A mock render replays these FIXED fixtures regardless of the
     input text, so the text-derived `chars / CHARS_PER_SECOND` estimate is
     meaningless for it — these real durations let `predicted_total_s` track the
     audio the client actually plays (otherwise the progress bar / time / render
@@ -744,44 +744,44 @@ async def _finalize_longform(
     """Shared longform finalize tail (sequential + stream).
 
     Pure code-motion: concat the per-chunk wavs → the ONE canonical archive
-    mp3 (Trap 2) → probe its duration → read the final bytes → build the ONE
+    file (Trap 2) → probe its duration → read the final bytes → build the ONE
     entry → _insert_unique the ONE row (Trap 3), rolling back the archive on
     insert failure. Returns the entry dict.
 
-    Invariants the callers rely on: the single libmp3lame encode
-    (concat_wavs_to_mp3), the single mutagen probe, and the single
+    Invariants the callers rely on: the single archive encode
+    (concat_wavs_to_archive), the single mutagen probe, and the single
     _insert_unique each run EXACTLY ONCE per longform render. This helper does
     NOT clean up ``wavs`` (the caller's per-branch finally owns that), does NOT
     fire on_history_appended, and emits no episode_* events.
     """
-    # Gapless concat → single archive mp3 (Trap 2). Longform always lands as
-    # mp3 regardless of the backend's native container.
-    fmt = "mp3"
+    # Gapless concat → single archive file (Trap 2): m4a on macOS whatever the
+    # backend's native container, wav without afconvert.
     out_stem = _sinks.stem(text)
 
-    # concat (ffmpeg + the pure-Python seam pad), probe and read run in a
-    # worker thread: on the event loop they froze /health, SSE and cancel for
-    # the whole 6-12 s finalize (up to the 900 s ffmpeg timeout if it hung).
+    # concat (trim, seam pad, join, encode), probe and read run in a worker
+    # thread: on the event loop they froze /health, SSE and cancel for the
+    # whole 6-12 s finalize (up to the 900 s encode timeout if it hung).
     def _encode() -> tuple[Path, float, float, bytes]:
         t_enc = time.perf_counter()
-        path = _sinks.concat_wavs_to_mp3(wavs, out_stem)
+        path = _sinks.concat_wavs_to_archive(wavs, out_stem)
         enc = time.perf_counter() - t_enc
         try:
             data = path.read_bytes()
         except OSError as exc:
-            raise OSError(f"reading final mp3: {exc}") from exc
-        return path, enc, _sinks.probe_duration_s(path, fmt), data
+            raise OSError(f"reading final archive: {exc}") from exc
+        return path, enc, _sinks.probe_duration_s(path, path.suffix[1:]), data
 
     try:
         archive_path, enc_s, duration_s, final_bytes = await asyncio.to_thread(_encode)
     except (_sinks.ConcatError, OSError) as exc:
         raise RenderError("archive", str(exc)) from exc
+    fmt = archive_path.suffix[1:]
     # Stage timing: decomposes the post-synth finalize block.
     logging.getLogger("voice_say").info(
         "finalize: concat+encode %.1fs (%d chunk(s), %.0fs audio)",
         enc_s, len(wavs), duration_s)
 
-    # `bytes` (final_bytes) reflects the final archived mp3 (the single
+    # `bytes` (final_bytes) reflects the final archive file (the single
     # artefact), not the sum of the discarded chunk WAVs.
 
     # Persist ONE render row (Trap 3) via the same _insert_unique path
@@ -858,11 +858,11 @@ async def render_longform(
     is_gone: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Longform render: chunk → per-chunk WAV → gapless concat to
-    ONE mp3 → ONE archive file + ONE db row.
+    ONE archive file + ONE db row.
 
     Mirrors `render()`'s contract and error staging, but renders each
     chunk SERIALLY (see Trap 1 below) and joins
-    the per-chunk WAVs at PCM before a single libmp3lame encode. The
+    the per-chunk WAVs at PCM before a single archive encode. The
     result is indistinguishable downstream from a normal `render()`:
     exactly one `renders` row (ts as PK), one audio file, one entry dict.
 
@@ -889,8 +889,8 @@ async def render_longform(
     requests at once would thrash or OOM a single-stream backend host).
 
     Trap 2 — gapless: each chunk is rendered to WAV (response_format=wav),
-    then concatenated at PCM and re-encoded once to mp3 (see
-    `_sinks.concat_wavs_to_mp3`). Never `mp3 -c copy`.
+    then concatenated at PCM and encoded once (see
+    `_sinks.concat_wavs_to_archive`). Never a join of encoded chunks.
 
     Trap 3 — one render = one row: archive_write / probe_duration_s /
     build_entry / _insert_unique are the SAME sinks `render()` uses; no
@@ -980,7 +980,7 @@ async def _render_longform_sequential(
         for idx, chunk in enumerate(chunks):
             # response_format=wav forces PCM out of the backend even
             # for mp3 backends (the engine forwards response_format —
-            # see _tts_post). Concat then re-encodes once to mp3.
+            # see _tts_post). Concat then encodes the archive once.
             audio = await _synth(
                 chunk, backend, voice, speed, httpx_client,
                 response_format="wav", chunk_index=idx, mock=mock,
@@ -1040,7 +1040,7 @@ async def _render_longform_stream(
     """Progressive (mode="stream") longform render.
 
     Resume (continue-a-draft) reuses this core via three private params:
-      - ``_prepend_wavs``  — leading WAV(s) (the decoded draft mp3) seeded into
+      - ``_prepend_wavs``  — leading WAV(s) (the decoded draft) seeded into
         ``transient_wavs`` BEFORE the loop, so the final concat joins
         draft + remainder into ONE row. Cleaned in the same finally.
       - ``_start_chunk_offset_chars`` — the char render-head the draft already
@@ -1054,7 +1054,7 @@ async def _render_longform_stream(
     transient wav and announced via chunk_ready as soon as it lands, so a
     client can begin playback before the whole episode finishes. After the
     final chunk, the transient wavs are concatenated gaplessly into the ONE
-    canonical mp3 + ONE voice.db row (Trap 3), then episode_complete fires.
+    canonical archive file + ONE voice.db row (Trap 3), then episode_complete fires.
 
     Broadcast ordering (verified against state.py / http_server.py):
       episode_start  (public State.broadcast — ephemeral, no cache row yet)
@@ -1105,7 +1105,7 @@ async def _render_longform_stream(
         # paragraph reads as ONE paragraph (not fabricated breaks). seps[0] == ''.
         episode_full_text = "".join(_seps[i] + chunks[i] for i in range(len(chunks)))
     # Audio seconds already rendered into the draft prefix (resume only). On a
-    # resume the prefix mp3 is concatenated server-side, NOT streamed as
+    # resume the draft prefix is concatenated server-side, NOT streamed as
     # chunk_ready, so the client's render-head + playhead would start at 0 while
     # predicted_total_s covers the WHOLE text — the progress bar under-fills by
     # the prefix fraction. Emitting the prefix duration lets the client seed
@@ -1140,7 +1140,7 @@ async def _render_longform_stream(
         "prefix_audio_s": prefix_audio_s,
     })
 
-    # On resume, seed the leading WAV(s) (the decoded draft mp3) so the final
+    # On resume, seed the leading WAV(s) (the decoded draft) so the final
     # concat joins draft + remainder into ONE row. These are transient — the
     # finally drops them with the per-chunk wavs. list() so we never mutate the
     # caller's argument.
@@ -1215,9 +1215,9 @@ async def _render_longform_stream(
                     "archive", f"chunk {idx} transient write: {exc}") from exc
 
             # Seam parity with the archive: trim this chunk's leading/trailing
-            # silence to the same uniform pause concat_wavs_to_mp3 applies, so
+            # silence to the same uniform pause concat_wavs_to_archive applies, so
             # play-while-rendering doesn't play each chunk's raw ~480 ms tail as
-            # a gap. In place + no-op on ffmpeg failure. Done BEFORE the probe so
+            # a gap. In place + no-op on a trim failure. Done BEFORE the probe so
             # cumulative_audio_s (the render-head) reflects the trimmed audio the
             # client actually plays. The final concat re-trims idempotently.
             #
@@ -1392,7 +1392,7 @@ async def _resume_longform(
 ) -> dict[str, Any]:
     """Continue a finalized-early draft: re-chunk the stored full text, SKIP
     the already-rendered chunks, render the remainder, and concat
-    [draft mp3 + new chunks] into ONE new canonical row. The draft is then
+    [draft audio + new chunks] into ONE new canonical row. The draft is then
     superseded (overlay deleted=true) so Drafts doesn't accumulate partials.
 
     Reuses _render_longform_stream wholesale (same episode_start / chunk_ready /
@@ -1453,14 +1453,14 @@ async def _resume_longform(
     if not remaining:
         raise RenderError("request", "draft already complete; nothing to resume")
 
-    # The existing draft mp3 becomes the LEADING segment of the concat.
+    # The existing draft audio becomes the LEADING segment of the concat.
     draft_audio = _sinks.locate_audio(row["archive_path"])
     if draft_audio is None:
         raise RenderError("archive", "draft audio missing; cannot resume")
     # Surface a decode failure as a proper archive-stage error (like
     # _finalize_longform) instead of an opaque 500 / generic crash handler.
     try:
-        lead_wav = await asyncio.to_thread(_sinks.decode_mp3_to_wav, draft_audio)
+        lead_wav = await asyncio.to_thread(_sinks.decode_to_wav, draft_audio)
     except _sinks.ConcatError as exc:
         raise RenderError("archive", str(exc)) from exc
 
@@ -1694,7 +1694,7 @@ async def _tts_post(text: str, backend: Backend, voice: str, speed: float,
     text = apply_pronunciation(text)
     # response_format defaults to the backend's native container; the
     # longform path overrides it to "wav" so chunks come back as PCM for
-    # gapless concatenation (mp3 chunk concat leaves seam clicks).
+    # gapless concatenation (joining encoded chunks leaves seam clicks).
     payload: dict[str, Any] = {
         "model": backend.model,
         "input": text,

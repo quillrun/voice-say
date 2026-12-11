@@ -53,15 +53,21 @@ fixture per chunk (wrapping by `i % len(fixtures)`):
 
 The fixtures are **local-only and git-ignored** (`mock-fixtures/`), so a fresh clone has
 none. With no fixtures present a mock render errors clearly rather than producing silence.
-Generate two with `ffmpeg` (already a requirement), from the repo root:
+Generate two with Python's standard library, from the repo root:
 
 ```bash
 FIXTURES="${VOICE_SAY_MOCK_CHUNK_DIR:-daemon/mock-fixtures}"
 mkdir -p "$FIXTURES"
-for i in 0 1; do
-  ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=$((440 + 220 * i)):duration=1" \
-    -ar 24000 -ac 1 "$FIXTURES/chunk_0$i.wav"
-done
+daemon/.venv/bin/python - "$FIXTURES" <<'PY'
+import math, struct, sys, wave
+for i, hz in enumerate((440, 660)):
+    with wave.open(f"{sys.argv[1]}/chunk_0{i}.wav", "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * n / 24000)))
+                               for n in range(24000)))
+PY
 ```
 
 Any other WAVs work too, such as an earlier render's chunks. Fixtures are read once, when the

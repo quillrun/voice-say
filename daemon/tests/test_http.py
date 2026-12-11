@@ -443,6 +443,19 @@ async def test_audio_endpoint_streams_bytes_for_known_ts(client, isolated_paths,
     assert body == audio_bytes
 
 
+async def test_audio_endpoint_serves_an_m4a_as_audio_mp4(client, isolated_paths, render_row):
+    archive_subdir = isolated_paths["archive"] / "2026" / "12"
+    archive_subdir.mkdir(parents=True, exist_ok=True)
+    audio_file = archive_subdir / "voice-y.m4a"
+    audio_file.write_bytes(b"\x00\x00\x00\x20ftypM4A ")
+    client.server.app[STATE_KEY].record_history(render_row(
+        "2026-12-10T10:00:00Z", format="m4a", archive_name="voice-y.m4a",
+        archive_path=str(audio_file), text="hello"))
+    r = await client.get("/audio/2026-12-10T10:00:00Z")
+    assert r.status == 200
+    assert r.headers["Content-Type"] == "audio/mp4"
+
+
 async def test_audio_endpoint_404_for_unknown_ts(client):
     r = await client.get("/audio/never-rendered")
     assert r.status == 404

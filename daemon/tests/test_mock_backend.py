@@ -12,7 +12,7 @@ REAL streaming pipeline. Asserts:
   - a normal (mock=False) render is unaffected — the model path is taken and
     the row is NOT tagged "mock".
 
-Stubs the sinks + db so no ffmpeg or real voice.db is touched, and the fixture
+Stubs the sinks + db so no encoder or real voice.db is touched, and the fixture
 bytes so the test does not depend on the local (gitignored) fixture files.
 """
 from __future__ import annotations
@@ -76,7 +76,7 @@ def mock_pipeline(monkeypatch, tmp_path, created_wavs, isolated_paths):
     def fake_probe(path, fmt="mp3"):
         return next(_durations, 3.0)
 
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
+    monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", fake_concat)
     monkeypatch.setattr(engine._sinks, "probe_duration_s", fake_probe)
     monkeypatch.setattr(
         engine._sinks, "trim_chunk_silence_inplace", lambda *_, **__: None)
@@ -198,7 +198,7 @@ def test_mock_draft_resumes_model_free(mock_pipeline, monkeypatch, tmp_path):
         "archive_path": str(draft_mp3),
     }
     monkeypatch.setattr(engine._db, "get_render", lambda ts: dict(row))
-    monkeypatch.setattr(engine._sinks, "decode_mp3_to_wav",
+    monkeypatch.setattr(engine._sinks, "decode_to_wav",
                         lambda p: tmp_path / "lead.wav")
     import voice_say.overlays as overlays
     monkeypatch.setattr(overlays, "write", lambda *a, **k: None)

@@ -139,7 +139,7 @@ def stub_sinks(monkeypatch, tmp_path, isolated_paths):
     def fake_insert(entry):
         inserts.append(dict(entry))
 
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
+    monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", fake_concat)
     monkeypatch.setattr(engine._sinks, "probe_duration_s", fake_probe)
     monkeypatch.setattr(engine._db, "insert_render", fake_insert)
     return {"inserts": inserts}
@@ -194,7 +194,7 @@ def slow_concat(monkeypatch, tmp_path, make_backend):
 
         monkeypatch.setattr(engine, "BACKENDS", {"test-lf": make_backend("test-lf")})
         monkeypatch.setattr(engine, "_tts_post", fake_tts)
-        monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", concat)
+        monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", concat)
         monkeypatch.setattr(engine._sinks, "trim_chunk_silence_inplace", lambda p, **k: p)
         monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 1.0)
         return started, began

@@ -6,20 +6,15 @@ input AGAIN (_trim_chunk_silence). engine.py relies on that second pass being a
 no-op ("The final concat re-trims idempotently") — if it shaved more off an
 already-trimmed chunk, the live-streamed chunk and the archived chunk would
 diverge, which is exactly what trim_chunk_silence_inplace was added to prevent.
-This asserts the invariant on a real ffmpeg round-trip.
+This asserts the invariant on real WAV files.
 """
 from __future__ import annotations
 
-import shutil
-import subprocess
+import math
+from array import array
 from pathlib import Path
 
-import pytest
-
 from voice_say import _sinks
-
-_FFMPEG = shutil.which("ffmpeg")
-pytestmark = pytest.mark.skipif(_FFMPEG is None, reason="ffmpeg not installed")
 
 
 def test_trim_chunk_silence_is_idempotent(tmp_path: Path):
@@ -36,7 +31,7 @@ def test_trim_chunk_silence_is_idempotent(tmp_path: Path):
     _sinks.trim_chunk_silence_inplace(wav)
     twice = _sinks.probe_duration_s(wav, "wav")
     # The second trim on the already-trimmed chunk must be ~idempotent — the
-    # streaming/archive parity engine.py relies on. A small ffmpeg rounding
+    # streaming/archive parity engine.py relies on. A small frame rounding
     # epsilon is fine; a real re-trim would lop off the kept lead / pause.
     assert abs(twice - once) < 0.06, f"re-trim not idempotent: once={once:.3f} twice={twice:.3f}"
 
@@ -45,13 +40,9 @@ def _make_padded_tone_trail(path: Path, trail_s: float) -> None:
     """~0.5 s lead silence + 1.0 s 220 Hz tone + ``trail_s`` trailing silence,
     24 kHz mono s16le. The trailing pad is parameterized so the final-chunk
     tests can give the last chunk a distinctly long, unambiguous tail."""
-    subprocess.run(
-        [_FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-         "-f", "lavfi", "-i", "sine=frequency=220:duration=1.0:sample_rate=24000",
-         "-af", f"adelay=500,apad=pad_dur={trail_s}",
-         "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(path)],
-        capture_output=True, text=True, timeout=60, check=True,
-    )
+    rate = 24000
+    tone = [int(9000 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(rate)]
+    _sinks._write_pcm(path, array("h", [0] * (rate // 2) + tone + [0] * int(rate * trail_s)), rate)
 
 
 def test_trim_trailing_false_preserves_tail(tmp_path: Path):
@@ -92,8 +83,8 @@ def test_final_chunk_tail_survives_concat(tmp_path: Path, isolated_paths):
     seam_dur = _sinks.probe_duration_s(seam_ref, "wav")
     kept_dur = _sinks.probe_duration_s(kept_ref, "wav")
 
-    archive = _sinks.concat_wavs_to_mp3([interior, final], "vs-test-final-tail")
-    arch_dur = _sinks.probe_duration_s(archive, "mp3")
+    archive = _sinks.concat_wavs_to_archive([interior, final], "vs-test-final-tail")
+    arch_dur = _sinks.probe_duration_s(archive, archive.suffix[1:])
 
     # The archive must contain the final chunk's FULL kept tail (≈ seam + kept).
     # Had concat trailing-trimmed the final chunk too (the old bug), it would be

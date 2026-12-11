@@ -18,7 +18,7 @@ Env vars (all optional; they win over the TOML files):
   VOICE_SAY_PORT            HTTP daemon port. Default 8890.
   VOICE_SAY_DAEMON_URL      URL the voice-say CLI uses to reach the daemon.
   VOICE_SAY_DATA_ROOT       Parent dir for the archive + the SQLite db.
-                            Layout: voice-archive/YYYY/MM/<stem>.mp3,
+                            Layout: voice-archive/YYYY/MM/<stem>.{m4a,mp3,wav},
                             voice.db (renders + progress + overlays).
   VOICE_SAY_SAY_THRESHOLD_CHARS  Renders whose text is <= this land in the
                             "say" kind (short utterances); longer ones are
@@ -37,6 +37,8 @@ Env vars (all optional; they win over the TOML files):
                             render (self-DoS / client-timeout guard).
                             Default 40 (~48k chars / ~45 min audio).
   VOICE_SAY_CONFIG          Path to a config.local.toml overlay.
+  VOICE_SAY_EXIT_WITH_PARENT  1: exit when stdin closes (set by the macOS app
+                            for the daemon it runs, so it dies with the app).
   VOICE_SAY_CORS            Access-Control-Allow-Origin value for browser
                             clients on another origin. Unset = no CORS.
 """

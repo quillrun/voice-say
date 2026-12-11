@@ -11,7 +11,7 @@ voice-say has two parts that work together:
 - **The daemon** — a small background service that actually turns text into audio. It must be running.
 - **The macOS app** — the window you click around in. It talks to the daemon.
 
-Start the daemon with `make run` (see the [install steps](../setup/install.md)) before you open the app. The app shows a clear message if the daemon is not reachable; its start button works once the daemon is set up to [start at login](../setup/install.md#optional-start-the-daemon-at-login-launchd).
+The app starts the daemon itself when you open it and stops it when you quit (see the [install steps](../setup/install.md)). A daemon you started with `make run`, or one set up to [start at login](../setup/install.md#optional-start-the-daemon-at-login-launchd), is used instead. The app shows a clear message if the daemon is not reachable, and Settings › Services can start it again.
 
 ## Launching the app
 

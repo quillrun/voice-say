@@ -130,7 +130,7 @@ differ in payload, not in shape:
   skipped and only the remainder is rendered. The offset is a clean per-chunk
   seam, so the head stays in full-text space.
 - `episode_start.prefix_audio_s` carries the **audio seconds already in the draft
-  prefix**. The prefix mp3 is concatenated server-side, never streamed as
+  prefix**. The prefix audio is concatenated server-side, never streamed as
   `chunk_ready`, so without this the client's seconds-based render-head + play-head
   would start at 0 while `predicted_total_s` covers the whole text — the live
   progress bar would under-fill by the prefix fraction. The client seeds both heads

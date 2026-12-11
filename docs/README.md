@@ -48,7 +48,7 @@ spaCy English model (about 13 MB), so it needs network access. After that, rende
 environment:
 
 ```bash
-brew install mpv socat ffmpeg espeak-ng python@3.12
+brew install espeak-ng   # for Kokoro only (mpv and socat are optional, for CLI pause and seek)
 make setup
 export PATH="$HOME/.local/bin:$PATH"   # if `make setup` said ~/.local/bin is not on PATH
 make kokoro

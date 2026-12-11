@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import math
 import random
-import shutil
 from array import array
 from pathlib import Path
 
@@ -68,11 +67,20 @@ def test_unreadable_wav_leaves_seam_as_is(tmp_path: Path):
     assert _sinks._seam_pad(a, b, pad, fade_prev=True) is None
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
 def test_concat_adds_the_pad(tmp_path: Path, isolated_paths):
     a, b = tmp_path / "a.wav", tmp_path / "b.wav"
     _chunk(a, 0.0, 1.0, 0.1)
     _chunk(b, 0.0, 1.0, 0.1)
-    arch = _sinks.concat_wavs_to_mp3([a, b], "vs-test-seam-pad")
+    arch = _sinks.concat_wavs_to_archive([a, b], "vs-test-seam-pad")
     # 1.0 + ~0.1 kept tail + pad up to 0.53 + 1.0 + 0.1 final tail ≈ 2.63 s
-    assert _sinks.probe_duration_s(arch, "mp3") == pytest.approx(2.63, abs=0.08)
+    assert _sinks.probe_duration_s(arch, arch.suffix[1:]) == pytest.approx(2.63, abs=0.08)
+
+
+def test_concat_keeps_the_joined_wav_without_afconvert(tmp_path: Path, isolated_paths, monkeypatch):
+    monkeypatch.setattr(_sinks, "AFCONVERT", str(tmp_path / "no-afconvert"))
+    a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+    _chunk(a, 0.0, 1.0, 0.1)
+    _chunk(b, 0.0, 1.0, 0.1)
+    arch = _sinks.concat_wavs_to_archive([a, b], "vs-test-wav-archive")
+    assert arch.suffix == ".wav"
+    assert _len_s(arch) == pytest.approx(2.63, abs=0.08)

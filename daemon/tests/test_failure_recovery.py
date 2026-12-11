@@ -1,13 +1,12 @@
 """A failed longform render keeps its finished chunks: a transient backend
 error is retried, a mid-episode failure saves a resumable draft (resume then
 renders only the rest), and when even that save fails the chunk wavs are kept
-on disk. Real sinks (ffmpeg) and a throwaway db; only the TTS POST is faked."""
+on disk. Real sinks and a throwaway db; only the TTS POST is faked."""
 from __future__ import annotations
 
 import dataclasses
 import io
 import math
-import shutil
 import wave
 from pathlib import Path
 
@@ -15,9 +14,6 @@ import httpx
 import pytest
 
 from voice_say import _db, _routes_render, _sinks, engine
-
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None,
-                                reason="ffmpeg not installed")
 
 _PARA = "x" * 1100                    # one chunk each at chunk_max 1200
 FIVE = "\n\n".join([_PARA] * 5)
@@ -102,8 +98,8 @@ async def test_failure_before_any_chunk_saves_nothing(isolated_paths, tts):
 
 async def test_concat_failure_keeps_the_chunk_wavs(isolated_paths, tts, monkeypatch):
     def broken(*_a, **_k):
-        raise _sinks.ConcatError("ffmpeg exploded")
-    monkeypatch.setattr(_sinks, "concat_wavs_to_mp3", broken)
+        raise _sinks.ConcatError("encoder exploded")
+    monkeypatch.setattr(_sinks, "concat_wavs_to_archive", broken)
     with pytest.raises(engine.RenderError):
         await engine.render_longform(FIVE, backend_id="test-fr", mode="stream")
     kept = list((isolated_paths["archive"] / ".failed").glob("*/*.wav"))

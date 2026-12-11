@@ -155,7 +155,7 @@ def test_stream_render_is_aligned_once_finished(backend, monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(engine, "_tts_post", fake_tts_post)
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", fake_concat)
+    monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", fake_concat)
     monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 60.0)
     monkeypatch.setattr(engine._sinks, "trim_chunk_silence_inplace", lambda p, trailing=True: None)
     monkeypatch.setattr(engine._db, "insert_render", lambda e: None)

@@ -140,11 +140,11 @@ async def overlays_post(request: web.Request) -> web.Response:
 
 # Mime types we can serve. Anything else falls back to octet-stream so
 # the daemon never echoes a wrong audio/* type the client would mishandle.
-_AUDIO_MIME = {"mp3": "audio/mpeg", "wav": "audio/wav", "pcm": "audio/L16"}
+_AUDIO_MIME = {"m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav", "pcm": "audio/L16"}
 
 
 async def audio(request: web.Request) -> web.Response:
-    """Stream the mp3 for a render. Path-traversal guard: the resolved
+    """Stream the audio file for a render. Path-traversal guard: the resolved
     archive path must live inside ARCHIVE_ROOT, refusing a maliciously-
     seeded entry pointing at /etc/passwd with 403.
     """

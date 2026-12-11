@@ -160,7 +160,7 @@ async def render(request: web.Request) -> web.Response:
 async def render_longform(request: web.Request) -> web.Response:
     """POST /render_longform — chunked longform render. Same body shape + the same
     RenderError→status mapping as /render. Chunks the text, renders each
-    chunk serially to WAV, concatenates gaplessly into ONE mp3, and writes
+    chunk serially to WAV, concatenates gaplessly into ONE archive file, and writes
     exactly ONE archive file + ONE db row (see engine.render_longform)."""
     result = await _parse_render_body(request)
     if isinstance(result, web.Response):
@@ -232,7 +232,7 @@ async def episode_resume(request: web.Request) -> web.Response:
 
     Body: {"from_ts": "<draft render ts>"}. The daemon re-chunks the draft's
     stored full text, skips the already-rendered prefix, renders the remainder,
-    concatenates [draft mp3 + new chunks] into ONE new canonical row, and
+    concatenates [draft audio + new chunks] into ONE new canonical row, and
     supersedes the draft (overlay deleted=true). Drives the SAME streaming SSE
     contract (episode_start/chunk_ready/episode_complete) as a fresh stream
     render, so the client reuses the play-while-render UI with no new events."""
@@ -294,7 +294,7 @@ async def episode_finalize(request: web.Request) -> web.Response:
     """POST /episode/{episode_id}/finalize — save-and-stop a streaming render.
 
     The render task finishes the in-flight chunk, stops starting new ones,
-    concatenates what it has into the ONE canonical mp3 + row (tagged
+    concatenates what it has into the ONE canonical archive file + row (tagged
     "draft"), and emits the normal episode_complete (save_and_stop=true).
     404 if the id is not currently rendering."""
     episode_id = request.match_info["episode_id"]

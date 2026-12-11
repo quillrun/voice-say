@@ -92,7 +92,7 @@ mark SSE and file responses cross-origin-readable.
 
 ## `/audio` path-traversal guard
 
-`GET /audio/{ts}` serves the mp3 for a render by looking up the entry's
+`GET /audio/{ts}` serves the audio file for a render by looking up the entry's
 `archive_path`. Before streaming, the daemon **resolves** the path and asserts
 it lives **inside the archive root**:
 

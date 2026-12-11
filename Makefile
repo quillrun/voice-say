@@ -17,20 +17,13 @@ help:
 
 # One-command setup: venv + deps, CLI on PATH, config.local.toml seeded from
 # the example. TTS backends (e.g. mlx-audio's server) are separate services.
-# The venv is built with a tested Python (3.12, else 3.11, else 3.10), not
-# whatever bare python3 is: Homebrew's mpv pulls a newer python3 onto PATH, and
-# the system one is too old. SETUP_PYTHON=<path> picks another.
+# The venv is built with a tested Python (3.12, else 3.11, else 3.10, else uv's
+# own 3.12, installing uv if needed), not whatever bare python3 is: Homebrew's
+# mpv pulls a newer python3 onto PATH, and the system one is too old.
+# SETUP_PYTHON=<path> picks another. See scripts/make-venv.sh.
 SETUP_PYTHON ?=
 setup:
-	@py="$(SETUP_PYTHON)"; \
-	if [ -z "$$py" ]; then \
-	    for c in python3.12 python3.11 python3.10; do command -v $$c >/dev/null && { py=$$c; break; }; done; \
-	fi; \
-	if [ -z "$$py" ] || ! "$$py" -c 'import sys; sys.exit(sys.version_info[:2] < (3, 10))' 2>/dev/null; then \
-	    echo "make setup needs Python 3.10–3.12: brew install python@3.12 (or SETUP_PYTHON=<path>)."; exit 1; \
-	fi; \
-	echo "==> Daemon venv with $$py ($$("$$py" -c 'import platform; print(platform.python_version())'))"; \
-	"$$py" -m venv daemon/.venv
+	@SETUP_PYTHON="$(SETUP_PYTHON)" bash scripts/make-venv.sh
 	daemon/.venv/bin/pip install -e 'daemon[dev]'
 	@# The read-along helper uses macOS 26's SpeechAnalyzer; without it the daemon
 	@# runs with read-along off (align.available()).

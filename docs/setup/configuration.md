@@ -83,7 +83,7 @@ CLI, the macOS app) honors the new default immediately. Pass
   cross-origin consumer to serve. Never `*`: every web page you open could
   then read your whole library (transcripts and audio). See [customization.md](./customization.md).
 - **Seam silence** (not a setting) — a longform render is split into
-  chunks, each rendered to WAV and gapless-concatenated into one mp3. Each
+  chunks, each rendered to WAV and gapless-concatenated into one m4a. Each
   chunk's leading and trailing silence is trimmed to a uniform inter-chunk
   sentence pause so seams don't stack dead air. The **final** chunk is an
   exception: its trailing silence is *not* trimmed, preserving the last word's

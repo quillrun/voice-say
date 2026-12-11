@@ -66,7 +66,7 @@ By default `voice-say render` renders on the configured default backend/voice an
 | `0` | Success |
 | `2` | No text provided (no positional argument and no `--file`), or the `--file` is missing or unreadable |
 | `3` | Pipeline failure — the render itself failed (e.g. the backend errored, or a tag was rejected in closed-vocab mode) |
-| `4` | Refused before rendering — `mpv` or `voice-ctl` missing for a render that plays (`--no-play` needs neither), unknown flag, malformed `--seek` or `--episode` value, a missing title on text over the say threshold, or an unknown `--tag` (use `--new-tag` to coin one) |
+| `4` | Refused before rendering — no player (`mpv`, or `afplay` except with `--fast`) or no `voice-ctl` for a render that plays (`--no-play` needs neither), unknown flag, malformed `--seek` or `--episode` value, a missing title on text over the say threshold, or an unknown `--tag` (use `--new-tag` to coin one) |
 | `6` | Daemon unreachable — could not connect to the daemon at `127.0.0.1:8890` |
 | `7` | Timed out — no reply within the timeout (1 s per 10 characters, at least 600 s; `VOICE_SAY_RENDER_TIMEOUT` overrides). A render that had started is finished and archived by the daemon, so check history before retrying; one still queued behind another render is dropped |
 

@@ -9,6 +9,9 @@
 Local text-to-speech for macOS: a native app with read-along, a CLI your coding agent can call,
 and one small daemon behind both. Kokoro by default; any OpenAI-compatible speech server plugs in.
 
+A side project, shared to show what can be built on a local speech server such as
+[Nativ](https://runnativ.ai). It isn't actively maintained: fork it freely.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-lightgrey.svg)](#requirements)
 [![Privacy](https://img.shields.io/badge/privacy-local%20by%20default-success.svg)](docs/internals/security.md)
@@ -68,26 +71,34 @@ you configure on another host receives your text.
 
 ## Quickstart
 
-On a Mac with Apple silicon and Homebrew:
+On a Mac with Apple silicon and Xcode's Command Line Tools (for `git` and `make`: `xcode-select --install`).
+Download Pocket TTS in the [Nativ](https://runnativ.ai) app and keep Nativ open, then:
 
 ```bash
 git clone https://github.com/quillrun/voice-say && cd voice-say
-brew install mpv socat ffmpeg espeak-ng python@3.12   # the daemon and Kokoro use Python 3.12
 make setup            # one-time: Python env + config + `voice-say`/`voice-ctl` in ~/.local/bin
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc   # if make setup said ~/.local/bin is not on PATH
-make kokoro           # one-time: the default speech backend in its own venv
-make kokoro-run       # terminal 1: the backend on 127.0.0.1:8000
-make run              # terminal 2: the daemon on 127.0.0.1:8890
-voice-say render "Hello from voice-say"   # terminal 3: the first render downloads and loads the model, later ones are sub-second
-make app              # optional: build the macOS app → clients/macos/build/VoiceSay.app
+make app              # the macOS app → clients/macos/build/VoiceSay.app
+open clients/macos/build/VoiceSay.app
 ```
 
-With [Nativ](https://runnativ.ai) as the voice instead of Kokoro, leave out `espeak-ng`, `make kokoro` and `make kokoro-run`. Download Pocket TTS in the Nativ app and keep Nativ open, then:
+The app starts the VoiceSay daemon itself and stops it when you quit. In Settings, pick Nativ as
+the voice provider and a voice, then paste text and press Render.
+
+From the terminal instead (the app is optional):
 
 ```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc   # if make setup said ~/.local/bin is not on PATH
 VOICE_SAY_DEFAULT_BACKEND=nativ make run   # terminal 1: the daemon, speaking through Nativ on 127.0.0.1:8080
-voice-say render "Hello from Nativ"        # terminal 2
+voice-say render "Hello from voice-say"    # terminal 2
 ```
+
+No Homebrew needed. With no Python 3.10–3.12 on the Mac, `make setup` installs
+[uv](https://docs.astral.sh/uv/) into `~/.local/bin` and builds the env on uv's Python 3.12.
+The CLI plays through macOS's `afplay`. `brew install mpv socat` adds pause, seek and `--fast`
+streaming from the command line (optional, the macOS app needs neither).
+
+With Kokoro as the voice instead of Nativ: `brew install espeak-ng`, then `make kokoro` once,
+`make kokoro-run` in its own terminal and plain `make run` for the daemon.
 
 The daemon and the speech backend are separate processes; check both with
 `curl 'http://127.0.0.1:8890/health?deep=1'`. Renders use the configured default backend/voice
@@ -115,15 +126,14 @@ Start at **[docs/README.md](docs/README.md)**, the full index:
 
 ## Requirements
 
-- **macOS** with **Python 3.10–3.12** for the daemon and CLI (`make setup` uses `python3.12`, else 3.11, else 3.10; `SETUP_PYTHON=<path>` picks another).
-- **`ffmpeg`** for longform chunk concat/trim.
-- **`mpv` + `socat`** for CLI playback.
+- **macOS** with **Python 3.10–3.12** for the daemon and CLI (`make setup` uses `python3.12`, else 3.11, else 3.10, else installs uv for its Python 3.12. `SETUP_PYTHON=<path>` picks another).
+- Nothing from Homebrew: long renders are joined in Python and encoded with macOS's `afconvert`, and the CLI plays with `afplay`. **`mpv` + `socat`** (optional) add pause, seek and `--fast` playback to the CLI.
 - At least one TTS backend reachable from the daemon (see [docs/setup/backends.md](docs/setup/backends.md)). The default, Kokoro on mlx-audio, needs an Apple silicon Mac, Python 3.12 or older and `espeak-ng`.
 - **macOS 26 + Xcode** (or the Command Line Tools for read-along only) for the macOS app and for read-along word timings. Without them `make setup` skips the read-along helper; renders and the CLI work as before.
 
 ## Contributing & security
 
-- **Contributions:** pull requests and issues are welcome. **[CONTRIBUTING.md](CONTRIBUTING.md)** has the dev setup, the tests a pull request needs and how to add a backend.
+- **Forks welcome.** The project isn't actively maintained, so issues and pull requests may go unanswered. **[CONTRIBUTING.md](CONTRIBUTING.md)** has the dev setup, the tests and how to add a backend.
 - **[SECURITY.md](SECURITY.md)** — reporting; trust model in [docs/internals/security.md](docs/internals/security.md).
 
 ## License

@@ -41,9 +41,19 @@ final class HealthMonitor {
         pillTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.probeDaemonOnce()
-                try? await Task.sleep(for: .seconds(interval))
+                let state = self?.daemon ?? .unknown
+                try? await Task.sleep(for: .seconds(Self.pillWait(after: state, interval: interval)))
             }
         }
+    }
+
+    /// While the daemon is not up the pill re-checks this often, so a daemon
+    /// that comes up (the app's own at launch, or one started in a terminal)
+    /// turns green within a second instead of a full `interval` later.
+    nonisolated static let notUpRecheckSeconds: TimeInterval = 1
+
+    nonisolated static func pillWait(after state: State, interval: TimeInterval) -> TimeInterval {
+        state == .up ? interval : min(interval, notUpRecheckSeconds)
     }
 
     func stopPillPolling() {
@@ -53,6 +63,7 @@ final class HealthMonitor {
 
     private func probeDaemonOnce() async {
         if let (state, version) = await probeDaemon() {
+            if state == .down && DaemonController.launching { return }   // still starting, not down
             daemon = state
             daemonVersion = version
             healthOK = (state == .up)

@@ -1,4 +1,4 @@
-"""Slow audio work (ffmpeg concat, seam pad, trim) runs off the event loop:
+"""Slow audio work (concat, seam pad, trim, encode) runs off the event loop:
 while a longform render sits in a blocking concat, /health still answers."""
 from __future__ import annotations
 

@@ -50,10 +50,13 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import secrets
+import signal
 import sys
+import threading
 import time
-from typing import Any
+from typing import IO, Any, Callable
 
 from aiohttp import web
 import httpx
@@ -296,6 +299,17 @@ def _emit_log(**fields: Any) -> None:
     log.info(json.dumps(payload, ensure_ascii=False, default=str))
 
 
+def exit_when_closed(stream: IO[bytes], on_close: Callable[[], None]) -> None:
+    """Call ``on_close`` from a background thread once ``stream`` reaches EOF.
+    The macOS app that runs the daemon holds the write end of its stdin, and
+    the kernel closes it when the app dies by any means, crash included."""
+    def watch() -> None:
+        while stream.read(4096):
+            pass
+        on_close()
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="voice-say HTTP daemon")
     parser.add_argument("--host", default="127.0.0.1")
@@ -311,6 +325,9 @@ def main() -> None:
     # `_logging_middleware` above already logs (same method/path/status,
     # minus req_id/latency) — it would double stderr volume for no new
     # information.
+    if config.env("VOICE_SAY_EXIT_WITH_PARENT") == "1":
+        # SIGTERM to itself: aiohttp's graceful shutdown, as on a normal stop.
+        exit_when_closed(sys.stdin.buffer, lambda: os.kill(os.getpid(), signal.SIGTERM))
     web.run_app(build_app(), host=args.host, port=args.port,
                 access_log=None, print=lambda _: None)
 

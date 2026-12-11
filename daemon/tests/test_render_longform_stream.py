@@ -1,7 +1,7 @@
 """Tests for engine.render_longform mode="stream" (progressive broadcast).
 
 Self-contained: stubs the TTS POST + the audio sinks + the db insert so no
-backend, ffmpeg, or real voice.db is touched. Asserts:
+backend, encoder, or real voice.db is touched. Asserts:
 
   - sequential mode (default) is UNCHANGED: it emits NO episode_* events
     and lands exactly ONE row.

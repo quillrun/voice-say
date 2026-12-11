@@ -3,6 +3,17 @@
 All notable changes to voice-say are documented here. Format roughly follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.2.0 — 2026-12-11
+
+### Added
+- The macOS app starts the daemon itself when no LaunchAgent runs this repo's daemon, and stops it on quit. Settings › Services starts, restarts and stops it, and its output goes to `~/Library/Logs/VoiceSay/daemon.log`. The install is `make setup`, `make app`, then the app, with no terminal left open. `build-app.sh` stamps the repo path into the app's Info.plist (`VSRepoRoot`), and a LaunchAgent counts as the app's only when it runs that repo.
+
+### Changed
+- `git clone` + `make setup` is the whole install, with no Homebrew. With no Python 3.10–3.12 on the Mac, `make setup` asks, then installs uv into `~/.local/bin` (no shell files edited, `VOICE_SAY_INSTALL_UV=1` skips the question for CI) and builds the daemon env on uv's Python 3.12. `SETUP_PYTHON` still picks the interpreter.
+- The daemon needs no ffmpeg. Longform chunks are trimmed and joined in Python and encoded with macOS's `afconvert` to AAC `.m4a` at 64 kbit/s (about 13% smaller than the old mp3 on a 60 s sample). Where `afconvert` is missing the joined `.wav` is kept. Earlier mp3 renders play as before and mp3 drafts still resume.
+- The CLI plays with `afplay` when mpv is missing, and `voice-ctl stop` ends it. mpv and socat are optional, for pause, seek and `--fast` streaming.
+- Quickstart and install docs lead with Nativ. `make doctor` checks for Python or uv and `afconvert`, and names mpv and socat optional.
+
 ## 2.1.1 — 2026-12-10
 
 ### Changed

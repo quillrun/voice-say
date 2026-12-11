@@ -1,9 +1,9 @@
 # Developing voice-say
 
-Pull requests are welcome, and so are bug reports and ideas as issues. Security reports go
-through [SECURITY.md](SECURITY.md), not a public issue.
+voice-say is a side project and isn't actively maintained, so issues and pull requests may go
+unanswered: a fork is the dependable way to change it. Security reports go through
+[SECURITY.md](SECURITY.md), not a public issue.
 
-- For anything bigger than a fix, open an issue first so the approach is agreed before you build it.
 - A pull request needs `make test` to pass, and `swift test` in `clients/macos` when it changes the app.
 - Keep credentials out of commits: GitHub secret scanning and push protection are on for this
   repository and block a recognised secret.
@@ -54,8 +54,8 @@ cd daemon
 render contract, the HTTP routes (incl. FTS5 `/search`), the `voice-say` CLI (`render` included) against a mock daemon, overlays, playback progress,
 retention, daemon state, and security (CORS + audio path-traversal + slow-subscriber drop). Backends
 are external HTTP services; tests stub the backend call rather than hitting a live model, so the
-suite runs offline with no model weights present. The full suite needs `mpv` (`brew install mpv`):
-without it the `voice-say render` tests skip, so a green run covers less than CI. The tests make their own mock fixtures. To try mock mode by hand, a fresh clone has none:
+suite runs offline with no model weights present. The longform tests that encode audio need macOS's `afconvert`,
+which refuses AAC inside a sandboxed shell, so run the suite unsandboxed. The tests make their own mock fixtures. To try mock mode by hand, a fresh clone has none:
 see [Mock mode](docs/internals/mock-mode.md#fixtures) to generate them. Run a single module while iterating:
 
 ```bash

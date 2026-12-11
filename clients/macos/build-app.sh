@@ -42,6 +42,11 @@ else
     echo "  warning: could not read __version__ — bundle keeps the template version" >&2
 fi
 
+# Repo root: the app runs this repo's daemon itself when no LaunchAgent is
+# installed (DaemonController.appRunsDaemon), so it needs to know where it is.
+REPO_ROOT="$(cd ../.. && pwd)"
+plutil -insert VSRepoRoot -string "${REPO_ROOT}" "${APP_BUNDLE}/Contents/Info.plist"
+
 # Icon: VOICE_SAY_ICON=<png> builds a multi-resolution .icns from that image via
 # sips + iconutil. Without it (or if the PNG is absent) the procedural
 # build-icon.py draws the icon. Each has its own cache file, so a build of one

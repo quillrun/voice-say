@@ -5,10 +5,12 @@ saving answers 409 instead of a false ok."""
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import shutil
 import subprocess
 import time
+from array import array
 from pathlib import Path
 
 import pytest
@@ -59,16 +61,36 @@ def test_cors_origin_refuses_wildcards_and_lists(raw):
     assert config._resolve_cors_origin(" http://localhost:5173 ") == "http://localhost:5173"
 
 
-@pytest.mark.skipif(not Path(_sinks.FFMPEG).exists() and shutil.which("ffmpeg") is None,
-                    reason="needs ffmpeg")
+needs_afconvert = pytest.mark.skipif(not Path(_sinks.AFCONVERT).exists(),
+                                     reason="needs macOS's afconvert")
+
+
+@needs_afconvert
 @pytest.mark.parametrize("rate", [22050, 24000, 48000])
 def test_resume_lead_keeps_the_backends_sample_rate(tmp_path, rate):
-    mp3 = tmp_path / "draft.mp3"
-    subprocess.run([_sinks.FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i",
-                    f"sine=frequency=220:sample_rate={rate}:duration=0.5", str(mp3)], check=True)
-    wav = _sinks.decode_mp3_to_wav(mp3)
+    pcm = tmp_path / "draft.wav"
+    tone = [int(9000 * math.sin(2 * math.pi * 220 * i / rate)) for i in range(rate // 2)]
+    _sinks._write_pcm(pcm, array("h", tone), rate)
+    m4a = tmp_path / "draft.m4a"
+    subprocess.run([_sinks.AFCONVERT, "-f", "m4af", "-d", "aac", str(pcm), str(m4a)], check=True)
+    wav = _sinks.decode_to_wav(m4a)
     try:
-        assert _sinks._probe_sample_rate(wav) == rate
+        assert _sinks._wav_layout(wav)[2] == rate
+    finally:
+        wav.unlink(missing_ok=True)
+
+
+@needs_afconvert
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg to make the mp3")
+def test_an_mp3_draft_from_before_2_2_still_decodes(tmp_path):
+    mp3 = tmp_path / "draft.mp3"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=220:sample_rate=22050:duration=0.5", str(mp3)], check=True)
+    wav = _sinks.decode_to_wav(mp3)
+    try:
+        assert _sinks._wav_layout(wav) == (1, 2, 22050)
+        # Core Audio keeps the encoder's ~75 ms of edge padding, silence the trim removes.
+        assert _sinks.probe_duration_s(wav, "wav") == pytest.approx(0.5, abs=0.1)
     finally:
         wav.unlink(missing_ok=True)
 

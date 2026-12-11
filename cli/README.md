@@ -1,8 +1,8 @@
 # `voice-say` — the CLI
 
 `voice-say render` renders text to speech through the voice-say daemon, then
-plays it headlessly via mpv with an IPC socket for control (the script is
-`voice-say-render`). The other `voice-say` commands work the library behind
+plays it headlessly via mpv with an IPC socket for control, or with macOS's
+`afplay` when mpv is missing (the script is `voice-say-render`). The other `voice-say` commands work the library behind
 the daemon: find, search, tag, retitle, star, delete.
 
 ## Install
@@ -12,8 +12,9 @@ bash install.sh         # symlinks `voice-say` and `voice-ctl` into ~/.local/bin
 ```
 
 Prerequisites:
-- `mpv` — only for renders that play: `brew install mpv` (macOS) / `apt install mpv` (Debian/Ubuntu)
-- `socat` — `brew install socat` / `apt install socat`
+- `mpv` (optional) — pause, seek and `--fast` streaming: `brew install mpv` (macOS) / `apt install mpv` (Debian/Ubuntu).
+  Without it renders play with `afplay` on macOS, which `voice-ctl stop` ends.
+- `socat` (optional, with mpv) — `brew install socat` / `apt install socat`
 - `python3` — for the JSON helpers and the library commands (standard library only on 3.11+;
   3.10 also needs `tomli`)
 - a TTS backend reachable from the daemon (see `../docs/setup/backends.md`)

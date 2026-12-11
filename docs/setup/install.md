@@ -11,20 +11,43 @@ command line and a macOS app) talk to it over loopback HTTP at `127.0.0.1:8890`.
 
 | Requirement | Notes |
 |---|---|
-| **Python 3.10–3.12** | Runs the aiohttp daemon and the `voice-say` CLI. `make setup` builds the venv with `python3.12`, else `python3.11`, else `python3.10` (`brew install python@3.12`; `SETUP_PYTHON=<path>` picks another). |
-| **A TTS backend** | At least one OpenAI-compatible speech backend listening locally, run as its own service outside this repo (the default: Kokoro on mlx-audio's server, installed by `make kokoro`, which needs `brew install espeak-ng` on macOS). See [backends.md](./backends.md). |
-| **`mpv`** (optional) | Headless playback for the CLI. Not needed for `--no-play` renders or for the macOS app (native `AVAudioPlayer`). |
-| **`socat`** | Used by `voice-ctl` to drive the CLI's mpv IPC socket. |
-| **`ffmpeg`** | Required for longform rendering — the daemon uses it for chunk concat + silence trim. Install via `brew install ffmpeg`. Only single short renders avoid it. |
+| **Python 3.10–3.12** | Runs the aiohttp daemon and the `voice-say` CLI. `make setup` builds the venv with `python3.12`, else `python3.11`, else `python3.10`, else [uv](https://docs.astral.sh/uv/)'s Python 3.12. With no uv on the Mac it asks (y/N, `VOICE_SAY_INSTALL_UV=1` answers yes for CI) before running uv's installer, which puts the one `uv` file in `~/.local/bin` and edits no shell files. `SETUP_PYTHON=<path>` picks another Python. No Homebrew needed. |
+| **A TTS backend** | At least one OpenAI-compatible speech backend listening locally, run as its own service outside this repo: Pocket TTS in the [Nativ](https://runnativ.ai) app (nothing to install here), or Kokoro on mlx-audio's server, installed by `make kokoro`, which needs `brew install espeak-ng` on macOS. See [backends.md](./backends.md). |
+| **`afconvert`, `afplay`** | Built into macOS. The daemon joins and trims longform chunks in Python and encodes the result to AAC (`.m4a`) with `afconvert`. Elsewhere it keeps the joined `.wav`. The CLI plays with `afplay` when mpv is missing. |
+| **`mpv`** (optional) | CLI playback with pause, seek and `--fast` streaming. Not needed for `--no-play` renders or for the macOS app (native `AVAudioPlayer`). |
+| **`socat`** (optional) | Used by `voice-ctl` to drive the CLI's mpv IPC socket. |
 | **macOS 26 + Xcode Command Line Tools** (optional) | Read-along word timings (`swiftc` builds a helper on macOS 26's Speech framework). `make setup` skips it on older macOS; read-along stays off. The macOS app needs macOS 26 and Xcode. |
 
 ## Plug-and-play flow (`make`)
 
+With the macOS app, no terminal is needed after the build:
+
+```sh
+make setup    # venv + deps + config + `voice-say`/`voice-ctl` in ~/.local/bin
+make app      # clients/macos/build/VoiceSay.app
+open clients/macos/build/VoiceSay.app
+```
+
+When no LaunchAgent runs this repo's daemon, the app starts it itself (the daemon venv's
+Python, `-m voice_say.http_server`, on the port the app talks to), shows it in
+Settings › Services with Start, Restart and Stop, and stops it when the app quits. Its output
+goes to `~/Library/Logs/VoiceSay/daemon.log`. A daemon already answering, such as one started
+with `make run`, is used as it is and left running.
+
+From the terminal:
+
 ```sh
 make setup    # venv + deps + config + `voice-say`/`voice-ctl` in ~/.local/bin
 export PATH="$HOME/.local/bin:$PATH"   # if make setup said it is not on PATH
-make doctor   # optional: check deps (mpv / socat / ffmpeg)
-make kokoro       # one time: the default backend in its own venv
+make doctor   # optional: check deps (Python or uv, afconvert, optional mpv / socat)
+VOICE_SAY_DEFAULT_BACKEND=nativ make run   # terminal 1: the daemon, speaking through Nativ
+voice-say render "Hello from voice-say"   # terminal 2
+```
+
+With Kokoro instead of Nativ:
+
+```sh
+make kokoro       # one time: the backend in its own venv (needs brew install espeak-ng)
 make kokoro-run   # terminal 1: the backend on 127.0.0.1:8000
 make run          # terminal 2: the daemon (reads port from config/env)
 voice-say render "Hello from voice-say"   # terminal 3
@@ -45,8 +68,9 @@ are separate services; bring one up first (`make kokoro-run` for the default, or
 
 ## Optional: start the daemon at login (launchd)
 
-`make run` keeps the daemon in a terminal. To have macOS start it at login instead, and
-to let the macOS app's Start/Restart/Stop controls manage it, install the LaunchAgent
+`make run` keeps the daemon in a terminal, and the app runs it only while the app is open.
+To have macOS start it at login instead, with the app's Start/Restart/Stop controls driving
+launchd, install the LaunchAgent
 template from the repo root after `make setup`:
 
 ```sh

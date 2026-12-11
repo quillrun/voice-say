@@ -55,35 +55,28 @@ struct HeaderView: View {
         .accessibilityLabel(router.sidebarShown ? "Hide sidebar" : "Show sidebar")
     }
 
-    /// Live daemon status pill — AND of SSE connection state and a
-    /// periodic /health probe. SSE alone can stay "connected" on a
-    /// half-open TCP socket after daemon death; /health alone misses
-    /// the case where the daemon is up but the stream wedged. Both
-    /// have to agree for green. Click opens Settings.
-    private var daemonUp: Bool { store.streamConnected && health.healthOK }
+    /// Live daemon status pill (rules in DaemonPill). Click opens Settings.
+    private var pill: DaemonPill { DaemonPill.from(streamConnected: store.streamConnected, health: health.daemon) }
 
     private var daemonPill: some View {
         Button(action: { router.open(.settings) }) {
             HStack(spacing: Spacing.sm) {
                 Circle()
-                    .fill(daemonUp ? Tokens.add : Tokens.del)
+                    .fill(pill.color)
                     .frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(
-                        (daemonUp ? Tokens.add : Tokens.del).opacity(0.35),
-                        lineWidth: 2))
-                Text(daemonUp ? "daemon up" : "daemon down")
+                    .overlay(Circle().stroke(pill.color.opacity(0.35), lineWidth: 2))
+                Text("daemon \(pill.word)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(daemonUp ? Tokens.add : Tokens.del)
+                    .foregroundStyle(pill.color)
             }
             .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xs)
-            .background((daemonUp ? Tokens.add : Tokens.del).opacity(0.08))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(
-                (daemonUp ? Tokens.add : Tokens.del).opacity(0.4)))
+            .background(pill.color.opacity(0.08))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(pill.color.opacity(0.4)))
         }
         .buttonStyle(.plain)
-        .help(daemonUp
-              ? "voice-say daemon up — click for start/stop/restart"
-              : "voice-say daemon down — click to start")
+        .help(pill == .down
+              ? "voice-say daemon down — click to start"
+              : "voice-say daemon \(pill.word) — click for start/stop/restart")
         .onAppear { health.startPillPolling() }
         .onDisappear { health.stopPillPolling() }
     }
@@ -252,4 +245,33 @@ struct HeaderView: View {
         .help("Playback speed (0.5–2.5×)")
     }
 
+}
+
+/// The header's daemon pill. Green needs both signals: /health answers and the
+/// event stream is connected, since /health alone misses a stream wedged on a
+/// half-open socket. Red only when /health says down: a daemon still starting
+/// (the app's own at launch) or a stream still connecting shows as starting.
+enum DaemonPill: Equatable {
+    case up, starting, down
+
+    static func from(streamConnected: Bool, health: HealthMonitor.State) -> DaemonPill {
+        if streamConnected && health == .up { return .up }
+        return health == .down ? .down : .starting
+    }
+
+    var word: String {
+        switch self {
+        case .up: "up"
+        case .starting: "starting"
+        case .down: "down"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .up: Tokens.add
+        case .starting: Tokens.dim
+        case .down: Tokens.del
+        }
+    }
 }

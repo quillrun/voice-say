@@ -4,15 +4,19 @@ Audio is the only artefact written to the filesystem now — the render
 record (incl. full transcript), progress, and overlays all live in the
 SQLite store (`_db.py`). The contract is:
 
-  archive (mp3/wav)  →  db row (renders, full text)
+  archive (m4a/mp3/wav)  →  db row (renders, full text)
 
 Atomic-write discipline (tmp + rename) keeps a SIGKILL from leaving a
 partial audio file on disk. `build_entry` shapes the canonical dict that
 `_db.insert_render` persists and the render SSE event carries.
+
+Audio work needs no third-party tool: chunk trims, seam pads and the join run
+on PCM in Python, and macOS's built-in afconvert encodes the longform archive
+(AAC .m4a) and decodes a draft for resume. Without afconvert (not macOS) the
+longform archive stays the joined WAV.
 """
 from __future__ import annotations
 
-import json
 import math
 import shutil
 import os
@@ -30,22 +34,14 @@ from typing import Any
 
 from . import config
 
-
-def _tool(name: str) -> str:
-    """PATH first, then the Homebrew prefixes: launchd starts the daemon with a
-    minimal PATH that holds neither."""
-    for path in (shutil.which(name), f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
-        if path and Path(path).exists():
-            return path
-    return name
-
-
-FFMPEG = _tool("ffmpeg")
-FFPROBE = _tool("ffprobe")
+AFCONVERT = shutil.which("afconvert") or "/usr/bin/afconvert"
+# Speech at 64 kbit/s AAC is smaller than the old LAME -q:a 2 mp3 (~77 kbit/s
+# for 24 kHz mono) with no audible loss.
+_AAC_BITRATE = 64000
 
 
 class ConcatError(Exception):
-    """WAV concat → single mp3 encode failed. Carried up as a RenderError
+    """Chunk join → archive encode failed. Carried up as a RenderError
     'archive' stage by the longform engine path."""
 
 
@@ -206,85 +202,81 @@ def stem(text: str) -> str:
 
 
 def probe_duration_s(path: Path, fmt: str = "mp3") -> float:
-    """Mutagen-based duration probe. WAV reads via
-    `mutagen.wave.WAVE`; everything else via `mutagen.mp3.MP3`. Returns
-    0.0 on any failure; VoiceSay's `POST /progress/<ts>` with explicit
+    """Mutagen-based duration probe by the row's format (wav, m4a, else mp3).
+    Returns 0.0 on any failure; VoiceSay's `POST /progress/<ts>` with explicit
     duration is the fallback for unprobeable files."""
     try:
         if fmt == "wav":
             from mutagen.wave import WAVE
             return float(WAVE(str(path)).info.length)
+        if fmt == "m4a":
+            return _m4a_duration_s(path)
         from mutagen.mp3 import MP3
         return float(MP3(str(path)).info.length)
     except Exception:
         return 0.0
 
 
-# Resume: decode an archived mp3 back to a leading WAV.
+def _m4a_duration_s(path: Path) -> float:
+    """The audio's own length: the MP4 track also counts the AAC encoder's
+    priming and padding (~0.1 s), which the iTunSMPB tag afconvert writes
+    names. Its fourth field is the real sample count, in hex."""
+    from mutagen.mp4 import MP4
+    m4a = MP4(str(path))
+    smpb = (m4a.tags or {}).get("----:com.apple.iTunes:iTunSMPB")
+    if smpb:
+        return int(bytes(smpb[0]).decode().split()[3], 16) / m4a.info.sample_rate
+    return float(m4a.info.length)
 
-def decode_mp3_to_wav(src: Path) -> Path:
-    """Decode an archived mp3 to a temp s16le WAV so it can be the LEADING
-    segment of a concat_wavs_to_mp3 resume (continue-a-draft). The mp3 kept
-    the sample rate and channels of the backend that rendered the draft, and
-    the resume renders on that same backend, so decoding at the native rate
-    matches the new chunks and concat's sample-rate assertion passes (a fixed
-    24 kHz broke resume on a 22.05 or 48 kHz backend). Caller owns cleanup
-    (the resume path drops it with the other transient wavs).
 
-    NOTE: re-decoding the draft mp3 and re-encoding it inside the resume concat
-    is a SECOND libmp3lame generation for the draft prefix. For speech at
-    -q:a 2 this is expected to be inaudible, but it is not measured here.
+def _afconvert(args: list[str], what: str) -> None:
+    """Run afconvert, raising ConcatError with its message on failure."""
+    try:
+        subprocess.run([AFCONVERT, *args], capture_output=True, text=True,
+                       timeout=900, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise ConcatError(f"afconvert {what} failed (rc={exc.returncode}): "
+                          f"{(exc.stderr or exc.stdout or '')[:300]}") from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ConcatError(f"afconvert {what} could not run: {exc}") from exc
 
-    This COMPOUNDS on recursive drafts: a resumed render can be Stop&kept again,
-    and the next resume decodes THIS (already gen-2) mp3 and re-encodes it — so
-    after N stop/resume cycles the original prefix is gen-(N+1), and every
-    earlier tail gains a generation each cycle. Still unmeasured; for a long
-    narration resumed many times the cumulative loss could eventually be
-    audible. If it ever matters, keep the draft's per-chunk WAVs (or a lossless
-    sidecar) so resume concatenates from original PCM instead of re-decoding."""
+
+# Resume: decode an archived draft back to a leading WAV.
+
+def decode_to_wav(src: Path) -> Path:
+    """Decode an archived draft (m4a, or mp3 from before 2.2) to a temp s16le
+    WAV so it can be the LEADING segment of a resume (continue-a-draft); a WAV
+    draft is copied. The draft kept the sample rate and channels of the backend
+    that rendered it, and the resume renders on that same backend, so decoding
+    at the native rate matches the new chunks (a fixed 24 kHz broke resume on a
+    22.05 or 48 kHz backend). Caller owns cleanup (the resume path drops it
+    with the other transient wavs).
+
+    Each resume re-encodes the decoded prefix, one more lossy generation per
+    stop/resume cycle. Unmeasured; if it ever matters, keep the draft's chunk
+    WAVs so resume joins original PCM."""
     out = _temp_path("vs-resume-lead-")
     try:
-        subprocess.run(
-            [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-             "-c:a", "pcm_s16le", str(out)],
-            capture_output=True, text=True, timeout=300, check=True,
-        )
-        if not out.exists() or out.stat().st_size == 0:
-            raise ConcatError("ffmpeg produced an empty leading wav")
+        if src.suffix == ".wav":
+            shutil.copyfile(src, out)
+        elif not Path(AFCONVERT).exists():
+            raise ConcatError(f"resuming a {src.suffix} draft needs macOS's afconvert")
+        else:
+            _afconvert(["-f", "WAVE", "-d", "LEI16", str(src), str(out)], "decode")
+        if out.stat().st_size == 0:
+            raise ConcatError("decode produced an empty leading wav")
         return out
-    except subprocess.CalledProcessError as exc:
+    except OSError as exc:
         out.unlink(missing_ok=True)
-        raise ConcatError(
-            f"ffmpeg decode mp3→wav failed (rc={exc.returncode}): "
-            f"{(exc.stderr or '')[:300]}") from exc
-    except (OSError, subprocess.SubprocessError) as exc:
-        out.unlink(missing_ok=True)
-        raise ConcatError(f"ffmpeg decode invocation failed: {exc}") from exc
+        raise ConcatError(f"draft decode failed: {exc}") from exc
     except BaseException:
-        # Empty-wav ConcatError, timeout, or cancellation — drop the temp the
-        # caller never received, then re-raise unchanged (no leaked vs-resume-lead-*).
+        # ConcatError, timeout, or cancellation: drop the temp the caller never
+        # received, then re-raise unchanged (no leaked vs-resume-lead-*).
         out.unlink(missing_ok=True)
         raise
 
 
-# Longform: gapless WAV concat → single mp3 encode.
-
-def _probe_sample_rate(path: Path) -> int | None:
-    """ffprobe the first audio stream's sample rate (Hz). Returns None if
-    the probe fails or the file has no audio stream."""
-    try:
-        out = subprocess.run(
-            [FFPROBE, "-v", "error", "-select_streams", "a:0",
-             "-show_entries", "stream=sample_rate",
-             "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=60, check=True,
-        ).stdout
-        streams = json.loads(out).get("streams") or []
-        if not streams:
-            return None
-        return int(streams[0]["sample_rate"])
-    except Exception:
-        return None
+# Longform: gapless WAV join → one archive encode.
 
 
 # Inter-chunk seam control. Each long-form chunk is generated independently and
@@ -295,23 +287,20 @@ def _probe_sample_rate(path: Path) -> int | None:
 # lead-in and a natural sentence-pause tail, so the seam is a uniform ~210 ms
 # pause instead of a gap (the archive concat then pads it to a paragraph pause,
 # see _seam_pad). Degenerate all-silence chunks (which trimming would empty)
-# pass through untrimmed.
-_SILENCE_THRESHOLD = "-55dB"
+# pass through untrimmed. Silence is measured in 10 ms frames (_FRAME_S).
+_SILENCE_THRESHOLD_DB = -55
 _LEAD_KEEP_S = 0.03   # leading silence retained per chunk (prompt but not abrupt)
 _TRAIL_KEEP_S = 0.18  # trailing silence retained = the inter-chunk sentence pause
-# A trimmed chunk smaller than this is treated as "emptied" (all-silence) →
-# keep the original. 24 kHz mono s16le ≈ 48000 B/s, so ~60 ms of audio above
-# the 44-byte WAV header.
-_TRIM_MIN_BYTES = 3000
+# A trim leaving less audio than this emptied an all-silence chunk → keep the original.
+_TRIM_MIN_S = 0.06
 
 
 def _trim_chunk_silence(src: Path, dst: Path, trailing: bool = True) -> Path:
     """Trim leading (and, by default, trailing) silence from one chunk WAV into
     ``dst``, keeping a short lead-in and a natural trailing pause. Returns
-    ``dst`` on a clean trim, or ``src`` unchanged if ffmpeg fails or the trim
-    emptied the chunk (an all-silence chunk — trimming it would drop real
-    duration). Trailing is trimmed via the standard areverse / silenceremove /
-    areverse idiom.
+    ``dst`` on a clean trim, or ``src`` unchanged if the chunk is not mono
+    16-bit PCM, cannot be read or written, or the trim emptied it (an
+    all-silence chunk — trimming it would drop real duration).
 
     ``trailing=False`` trims ONLY the leading silence and preserves the chunk's
     natural tail. Use it for the FINAL chunk of a render: it has no following
@@ -319,41 +308,33 @@ def _trim_chunk_silence(src: Path, dst: Path, trailing: bool = True) -> Path:
     (a quiet final consonant/vowel under the threshold) and clips it — the "last
     word cut abruptly" bug. The trailing trim exists for inter-chunk seam
     uniformity, which the last chunk doesn't need."""
-    lead = (f"silenceremove=start_periods=1:start_threshold={_SILENCE_THRESHOLD}"
-            f":start_silence={_LEAD_KEEP_S}")
-    if trailing:
-        trail = (f"silenceremove=start_periods=1:start_threshold={_SILENCE_THRESHOLD}"
-                 f":start_silence={_TRAIL_KEEP_S}")
-        af = f"{lead},areverse,{trail},areverse"
-    else:
-        af = lead
     try:
-        subprocess.run(
-            [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-             "-af", af,
-             "-c:a", "pcm_s16le", str(dst)],
-            capture_output=True, text=True, timeout=120, check=True,
-        )
-    except (subprocess.SubprocessError, OSError):
-        return src
-    try:
-        if dst.stat().st_size < _TRIM_MIN_BYTES:
+        read = _read_pcm(src)
+        if read is None:
             return src
-    except OSError:
+        pcm, rate = read
+        start = max(0, _quiet_frames(pcm, rate, lead=True) - int(rate * _LEAD_KEEP_S))
+        end = len(pcm)
+        if trailing:
+            end -= max(0, _quiet_frames(pcm, rate, lead=False) - int(rate * _TRAIL_KEEP_S))
+        if end - start < rate * _TRIM_MIN_S:
+            return src
+        _write_pcm(dst, pcm[start:end], rate)
+        return dst
+    except (OSError, EOFError, wave.Error):
         return src
-    return dst
 
 
 def trim_chunk_silence_inplace(path: Path, trailing: bool = True) -> Path:
     """Trim ``path``'s leading + trailing silence IN PLACE, to the same uniform
     seam pause the archive concat applies (delegates to _trim_chunk_silence).
 
-    ffmpeg cannot read and write one file in a single pass, so the trim writes
-    a temp and then atomically replaces ``path``. Used by the streaming render
+    The trim writes a temp and then atomically replaces ``path``, so a crash
+    mid-write never leaves a half chunk. Used by the streaming render
     so play-while-rendering plays the SAME seam-tightened chunks the final
     archive is built from — without this the live stream plays each chunk's raw
     ~480 ms trailing silence as a gap at every seam while only the archive
-    sounded tight. On ANY ffmpeg failure / emptied trim the file is left
+    sounded tight. On ANY failure / emptied trim the file is left
     byte-for-byte unchanged (seam stays loose, playback never breaks). Always
     returns ``path`` — the canonical chunk path is stable for the caller.
 
@@ -386,7 +367,7 @@ _SLAM_S = 0.06       # a tail quieter than this is a hard stop → fade it
 _TAPER_S = 0.02
 _TILE_S = 0.09
 _SCAN_S = 3.0        # room tone is sought in the previous chunk's last seconds
-_QUIET_RMS = 32768 * 10 ** (int(_SILENCE_THRESHOLD.removesuffix("dB")) / 20)
+_QUIET_RMS = 32768 * 10 ** (_SILENCE_THRESHOLD_DB / 20)
 
 
 def _read_pcm(path: Path) -> tuple[array, int] | None:
@@ -472,45 +453,62 @@ def _seam_pad(prev: Path, nxt: Path, dst: Path, fade_prev: bool) -> Path | None:
         return None
 
 
-def concat_wavs_to_mp3(wav_paths: list[Path], out_stem: str) -> Path:
-    """Seam-tightened concat of per-chunk WAVs into ONE archive mp3.
+def _wav_layout(path: Path) -> tuple[int, int, int]:
+    """(channels, sample width, rate) of a PCM WAV; ConcatError if unreadable."""
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnchannels(), w.getsampwidth(), w.getframerate()
+    except (OSError, EOFError, wave.Error) as exc:
+        raise ConcatError(f"could not read {path.name} as PCM WAV: {exc}") from exc
 
-    Why WAV→PCM concat then a single encode (not `mp3 -c copy`): each
-    per-chunk mp3 carries LAME encoder priming + end padding, so naive
-    mp3 concatenation leaves audible ~50-100 ms clicks at every seam.
-    Decoding each chunk to PCM, concatenating at the sample level, and
-    doing a SINGLE libmp3lame encode yields one seam-free track.
 
-    Before concatenating, each chunk's leading + trailing silence is trimmed
+def _join_wavs(paths: list[Path], dst: Path) -> None:
+    """Join PCM WAVs of one layout sample for sample into ``dst``."""
+    with wave.open(str(dst), "wb") as out:
+        for i, p in enumerate(paths):
+            with wave.open(str(p), "rb") as w:
+                if i == 0:
+                    out.setparams(w.getparams())
+                out.writeframes(w.readframes(w.getnframes()))
+
+
+def concat_wavs_to_archive(wav_paths: list[Path], out_stem: str) -> Path:
+    """Seam-tightened concat of per-chunk WAVs into ONE archive file: AAC .m4a
+    via afconvert, or the joined .wav where afconvert is missing (not macOS).
+
+    Why a PCM join then a single encode (not joining encoded chunks): each
+    encoded chunk carries encoder priming + end padding, so joining them leaves
+    audible ~50-100 ms clicks at every seam. Joining at the sample level and
+    encoding once yields one seam-free track.
+
+    Before the join, each chunk's leading + trailing silence is trimmed
     (see _trim_chunk_silence) so per-chunk dead-air doesn't stack at the seam,
     then each seam is padded with room tone to a ~530 ms paragraph pause
     (see _seam_pad).
 
     Kokoro emits 24 kHz mono and other backends may differ; assert the
-    chunks' sample rates agree so a backend/voice mismatch surfaces as a clear error instead of
-    silent pitch/speed corruption from ffmpeg's implicit resample.
+    chunks' layouts agree so a backend/voice mismatch surfaces as a clear
+    error instead of pitch/speed corruption.
 
-    Returns the final mp3 path in the dated archive tree.
+    Returns the final path in the dated archive tree; its suffix is the format.
     """
     if not wav_paths:
         raise ConcatError("no chunk WAVs to concat")
 
-    # 1. Probe + assert a consistent sample rate across all chunks.
-    rates: list[int] = []
-    for p in wav_paths:
-        sr = _probe_sample_rate(p)
-        if sr is None:
-            raise ConcatError(f"could not probe sample rate of {p.name}")
-        rates.append(sr)
-    if len(set(rates)) != 1:
-        raise ConcatError(
-            f"inconsistent sample rates across chunks: {sorted(set(rates))}")
+    # 1. Assert one sample rate and layout across all chunks.
+    layouts = [_wav_layout(p) for p in wav_paths]
+    rates = {rate for _, _, rate in layouts}
+    if len(rates) != 1:
+        raise ConcatError(f"inconsistent sample rates across chunks: {sorted(rates)}")
+    if len(set(layouts)) != 1:
+        raise ConcatError(f"inconsistent channels or sample width across chunks: {sorted(set(layouts))}")
 
+    fmt = "m4a" if Path(AFCONVERT).exists() else "wav"
     now = datetime.now(timezone.utc)
     dir_ = ARCHIVE_ROOT / f"{now.year:04d}" / f"{now.month:02d}"
     dir_.mkdir(parents=True, exist_ok=True)
-    out_path = dir_ / f"{out_stem}.mp3"
-    tmp_out = out_path.with_suffix(".mp3.tmp")
+    out_path = dir_ / f"{out_stem}.{fmt}"
+    tmp_out = out_path.with_suffix(f".{fmt}.tmp")
 
     # 1.5 Trim each chunk's leading + trailing silence into a temp WAV (or
     # fall back to the original for all-silence chunks). The concat then joins
@@ -539,42 +537,19 @@ def concat_wavs_to_mp3(wav_paths: list[Path], out_stem: str) -> Path:
                 joined.append(pad)
     concat_paths = joined
 
-    # 2. ffmpeg concat demuxer reads a list file of the WAVs; -c:a
-    # libmp3lame forces a single re-encode of the concatenated PCM.
-    # The concat demuxer decodes each WAV to PCM and joins at the sample
-    # boundary — no mp3-frame copy, so no priming/padding clicks.
-    list_fd, list_name = tempfile.mkstemp(suffix=".txt", prefix="vs-concat-", dir=temp_dir())
-    list_path = Path(list_name)
+    # 2. Join at the sample level, then encode once.
+    joined_wav = _temp_path("vs-joined-")
     try:
-        with open(list_fd, "w") as fh:
-            for p in concat_paths:
-                # ffmpeg concat list syntax: single-quote the path, escape
-                # any embedded single quotes per ffmpeg's own escaping rules.
-                esc = str(p.resolve()).replace("'", r"'\''")
-                fh.write(f"file '{esc}'\n")
-
         try:
-            subprocess.run(
-                # `-f mp3` on the OUTPUT side is required: the temp filename
-                # ends in `.mp3.tmp`, so ffmpeg can't infer the muxer from
-                # the extension and would error "Unable to choose an output
-                # format". `-f concat` on the input demuxes the WAV list.
-                [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
-                 "-f", "concat", "-safe", "0", "-i", str(list_path),
-                 "-c:a", "libmp3lame", "-q:a", "2",
-                 "-f", "mp3", str(tmp_out)],
-                capture_output=True, text=True, timeout=900, check=True,
-            )
-        except subprocess.CalledProcessError as exc:
-            raise ConcatError(
-                f"ffmpeg concat→mp3 failed (rc={exc.returncode}): "
-                f"{(exc.stderr or '')[:300]}") from exc
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ConcatError(f"ffmpeg invocation failed: {exc}") from exc
-
+            _join_wavs(concat_paths, joined_wav if fmt == "m4a" else tmp_out)
+        except (OSError, EOFError, wave.Error) as exc:
+            raise ConcatError(f"joining chunk WAVs failed: {exc}") from exc
+        if fmt == "m4a":
+            _afconvert(["-f", "m4af", "-d", "aac", "-b", str(_AAC_BITRATE),
+                        str(joined_wav), str(tmp_out)], "AAC encode")
         if not tmp_out.exists() or tmp_out.stat().st_size == 0:
-            raise ConcatError("ffmpeg produced an empty mp3")
+            raise ConcatError(f"the archive {fmt} came out empty")
         tmp_out.replace(out_path)
         return out_path
     finally:
-        unlink_quiet(list_path, *trim_temps, tmp_out)
+        unlink_quiet(joined_wav, *trim_temps, tmp_out)

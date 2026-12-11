@@ -155,7 +155,7 @@ trimming its trailing silence would clip the last word's soft decay (a quiet
 final consonant/vowel below the silence threshold) — the "last word cut
 abruptly" bug. This last-chunk exception applies in both paths: the live
 streaming chunks (`engine.py` calls `_sinks.trim_chunk_silence_inplace` with `trailing` off
-for the last chunk) and the archive concat (`_sinks.concat_wavs_to_mp3`, through
+for the last chunk) and the archive concat (`_sinks.concat_wavs_to_archive`, through
 `_trim_chunk_silence`).
 
 A streaming episode can be finalized early (save-and-stop), which tags the row

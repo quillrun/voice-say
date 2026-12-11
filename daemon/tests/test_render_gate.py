@@ -119,7 +119,7 @@ def engine_stubs(monkeypatch, tmp_path):
         return out
 
     monkeypatch.setattr(engine, "_tts_post", tts)
-    monkeypatch.setattr(engine._sinks, "concat_wavs_to_mp3", concat)
+    monkeypatch.setattr(engine._sinks, "concat_wavs_to_archive", concat)
     monkeypatch.setattr(engine._sinks, "archive_write", lambda a, st, fmt: concat([], st))
     monkeypatch.setattr(engine._sinks, "probe_duration_s", lambda p, fmt="mp3": 1.0)
     monkeypatch.setattr(engine, "_insert_unique", lambda e, ts: None)

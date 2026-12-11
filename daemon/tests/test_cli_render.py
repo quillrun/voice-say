@@ -13,7 +13,6 @@ import pytest
 from aiohttp import web
 
 VOICE_SAY = Path(__file__).resolve().parents[2] / "cli" / "voice-say"
-pytestmark = pytest.mark.skipif(shutil.which("mpv") is None, reason="voice-say render needs mpv")
 
 
 @pytest.fixture
@@ -287,6 +286,29 @@ async def test_no_play_and_help_need_no_mpv(daemon, tmp_path):
     assert rc == 0 and "voice-say render" in out, err
 
 
+async def test_without_mpv_render_plays_with_afplay(daemon, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    played = tmp_path / "afplay-args"
+    (bin_dir / "afplay").write_text(f"#!/bin/sh\necho \"$@\" > '{played}'\n")
+    (bin_dir / "afplay").chmod(0o755)
+    rc, out, err = await _render(daemon, tmp_path, "hello", play=True,
+                                 PATH=f"{bin_dir}:/usr/bin:/bin", TMPDIR=str(tmp_path))
+    assert rc == 0, err
+    assert "with afplay" in out
+    for _ in range(50):
+        if played.exists():
+            break
+        await asyncio.sleep(0.1)
+    assert played.read_text().strip() == str(tmp_path / "out.mp3")
+
+
+async def test_without_mpv_fast_playback_is_refused_with_the_way_out(daemon, tmp_path):
+    rc, _, err = await _render(daemon, tmp_path, "--fast", "hello", play=True,
+                               PATH="/usr/bin:/bin", TMPDIR=str(tmp_path))
+    assert rc == 4 and "needs mpv" in err and "--no-play" in err
+
+
 VOICE_CTL = VOICE_SAY.parent / "voice-ctl"
 
 
@@ -423,3 +445,16 @@ async def test_toggle_and_seek_name_the_missing_socat_while_playback_exists(tmp_
     (tmp_path / "voice-last.pid").unlink()
     rc, _, err = await _ctl("toggle", tmpdir=str(tmp_path), path="/usr/bin:/bin")
     assert rc == 1 and "no playback" in err
+
+
+async def test_stop_ends_an_afplay_and_toggle_says_it_needs_mpv(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "afplay").symlink_to("/bin/sleep")   # ps names it afplay
+    player = await asyncio.create_subprocess_exec(str(bin_dir / "afplay"), "30")
+    (tmp_path / "voice-last.pid").write_text(str(player.pid))
+    rc, _, err = await _ctl("toggle", tmpdir=str(tmp_path), path="/usr/bin:/bin")
+    assert rc == 1 and "needs mpv" in err
+    rc, out, _ = await _ctl("stop", tmpdir=str(tmp_path), path="/usr/bin:/bin")
+    assert rc == 0 and out.strip() == "stopped"
+    assert await asyncio.wait_for(player.wait(), 5) != 0

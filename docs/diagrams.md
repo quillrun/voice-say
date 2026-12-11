@@ -86,7 +86,7 @@ sequenceDiagram
 
 Every render produces two artefacts under a shared `<stem>` — the audio file on
 disk and one row in the SQLite store. The audio extension follows the backend's
-format (`.mp3` or `.wav`); the row in `renders` carries the **full transcript**
+format (`.mp3` or `.wav`, and a longform render is `.m4a`). The row in `renders` carries the **full transcript**
 plus all metadata (`kind`, `archive_path`, `format`, tags, duration, ...). State
 lives entirely in `voice.db` (WAL mode): the append-only `renders` table, the
 mutable `progress` and `overlays` tables, and the `renders_fts` FTS5 virtual
@@ -98,7 +98,7 @@ flowchart LR
     R["render(text)"] --> STEM["shared stem"]
 
     subgraph Disk["audio on disk (permanent)"]
-        A["audio\n~/.local/share/voice-say/voice-archive/YYYY/MM/&lt;stem&gt;.{mp3|wav}\n(referenced by archive_path)"]
+        A["audio\n~/.local/share/voice-say/voice-archive/YYYY/MM/&lt;stem&gt;.{mp3|wav|m4a}\n(referenced by archive_path)"]
     end
 
     subgraph DB["SQLite store — voice.db (WAL)"]

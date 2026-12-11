@@ -200,12 +200,12 @@ struct SettingsServicesPanel: View {
     private var daemonRow: some View {
         VStack(spacing: 0) {
             statusHeader(state: probe.daemon, name: Self.daemonName,
-                         subtitle: "\(DaemonClient.shared.baseHostPort)  ·  \(DaemonController.serviceLabel)",
+                         subtitle: "\(DaemonClient.shared.baseHostPort)  ·  \(DaemonController.managerLabel)",
                          detail: probe.daemon == .up ? probe.daemonVersion.map { "v\($0)" } : nil)
-            if DaemonController.agentInstalled {
+            if DaemonController.agentInstalled || DaemonController.appRunsDaemon {
                 daemonControls
             } else {
-                // No LaunchAgent: launchctl has nothing to drive, so offer
+                // No LaunchAgent and no daemon venv the app can run: offer
                 // no buttons that could only fail.
                 Text("Not managed by launchd. Start it with \"make run\" in the voice-say repo; "
                      + "to start and stop it here, install "

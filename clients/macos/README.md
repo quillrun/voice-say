@@ -54,9 +54,9 @@ gear or the daemon pill. It slides in from the top and is dismissed with the
 - **Services** — per-backend status, with **Start/Stop** for a backend whose
   config names a service (a LaunchAgent or a Docker container); a backend
   without one, like the default kokoro, shows "manual". Daemon
-  start/restart/stop appear once its LaunchAgent is installed
-  (`daemon/launchd/local.voicesay.daemon.plist.example`); otherwise start it
-  with `make run`.
+  start/restart/stop drive its LaunchAgent when one runs this repo's daemon
+  (`daemon/launchd/local.voicesay.daemon.plist.example`); otherwise the app
+  runs the daemon itself, starting it at launch and stopping it on quit.
 - **Configuration** — writable **default backend**, **default voice** and
   **say threshold** (persisted to the daemon via `POST /config`), and read-only
   daemon facts (archive root, db path).
