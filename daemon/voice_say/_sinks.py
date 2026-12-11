@@ -241,6 +241,34 @@ def _afconvert(args: list[str], what: str) -> None:
         raise ConcatError(f"afconvert {what} could not run: {exc}") from exc
 
 
+# afconvert on recent macOS writes 16-bit PCM with the WAVE_FORMAT_EXTENSIBLE
+# tag, which the wave module reads only from Python 3.12 on (setup accepts 3.10).
+_WAVE_FORMAT_PCM = 1
+_WAVE_FORMAT_EXTENSIBLE = 0xFFFE
+_KSDATAFORMAT_SUBTYPE_PCM = bytes.fromhex("0100000000001000800000aa00389b71")
+
+
+def _tag_as_plain_pcm(path: Path) -> None:
+    """Rewrite an extensible-PCM fmt tag as plain PCM, in place. The samples and
+    the rest of the fmt chunk are unchanged, and wave skips the extension bytes."""
+    with open(path, "r+b") as fh:
+        riff = fh.read(12)
+        if riff[:4] != b"RIFF" or riff[8:12] != b"WAVE":
+            return
+        while len(header := fh.read(8)) == 8:
+            chunk_id, size = header[:4], int.from_bytes(header[4:], "little")
+            if chunk_id != b"fmt ":
+                fh.seek(size + (size & 1), os.SEEK_CUR)
+                continue
+            start = fh.tell()
+            fmt = fh.read(size)
+            is_extensible = int.from_bytes(fmt[:2], "little") == _WAVE_FORMAT_EXTENSIBLE
+            if is_extensible and fmt[24:40] == _KSDATAFORMAT_SUBTYPE_PCM:
+                fh.seek(start)
+                fh.write(_WAVE_FORMAT_PCM.to_bytes(2, "little"))
+            return
+
+
 # Resume: decode an archived draft back to a leading WAV.
 
 def decode_to_wav(src: Path) -> Path:
@@ -263,6 +291,7 @@ def decode_to_wav(src: Path) -> Path:
             raise ConcatError(f"resuming a {src.suffix} draft needs macOS's afconvert")
         else:
             _afconvert(["-f", "WAVE", "-d", "LEI16", str(src), str(out)], "decode")
+            _tag_as_plain_pcm(out)
         if out.stat().st_size == 0:
             raise ConcatError("decode produced an empty leading wav")
         return out

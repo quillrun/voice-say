@@ -3,6 +3,12 @@
 All notable changes to voice-say are documented here. Format roughly follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2.2.1 — 2026-12-11
+
+### Fixed
+- Resuming a stopped long-form render works on Python 3.10 and 3.11. macOS's `afconvert` writes the decoded draft as an extensible WAV, which Python reads only from 3.12 on.
+- CI passes on macOS and Ubuntu: the CLI tests with no mpv on PATH run the Python under test, and the afplay test runs on macOS only.
+
 ## 2.2.0 — 2026-12-11
 
 ### Added

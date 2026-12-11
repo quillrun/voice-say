@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -277,8 +278,19 @@ async def test_fast_backend_and_voice_are_chosen(daemon, tmp_path):
     assert rc == 4 and "unknown backend 'nope'" in err
 
 
+def _no_mpv_path(tmp_path: Path, *first: str) -> str:
+    """/usr/bin:/bin, which has no mpv, after `first` and a python3 that runs the
+    tests' own Python: CI installs the daemon without a daemon/.venv, so the CLI
+    runs python3 from PATH, and macOS's /usr/bin/python3 (3.9) is too old for it."""
+    python_dir = tmp_path / "python-bin"
+    python_dir.mkdir(exist_ok=True)
+    (python_dir / "python3").write_text(f"#!/bin/sh\nexec '{sys.executable}' \"$@\"\n")
+    (python_dir / "python3").chmod(0o755)
+    return ":".join([*first, str(python_dir), "/usr/bin", "/bin"])
+
+
 async def test_no_play_and_help_need_no_mpv(daemon, tmp_path):
-    bare = "/usr/bin:/bin"
+    bare = _no_mpv_path(tmp_path)
     assert shutil.which("mpv", path=bare) is None
     rc, _, err = await _render(daemon, tmp_path, "hello", PATH=bare)
     assert rc == 0, err
@@ -293,7 +305,7 @@ async def test_without_mpv_render_plays_with_afplay(daemon, tmp_path):
     (bin_dir / "afplay").write_text(f"#!/bin/sh\necho \"$@\" > '{played}'\n")
     (bin_dir / "afplay").chmod(0o755)
     rc, out, err = await _render(daemon, tmp_path, "hello", play=True,
-                                 PATH=f"{bin_dir}:/usr/bin:/bin", TMPDIR=str(tmp_path))
+                                 PATH=_no_mpv_path(tmp_path, str(bin_dir)), TMPDIR=str(tmp_path))
     assert rc == 0, err
     assert "with afplay" in out
     for _ in range(50):
@@ -305,7 +317,7 @@ async def test_without_mpv_render_plays_with_afplay(daemon, tmp_path):
 
 async def test_without_mpv_fast_playback_is_refused_with_the_way_out(daemon, tmp_path):
     rc, _, err = await _render(daemon, tmp_path, "--fast", "hello", play=True,
-                               PATH="/usr/bin:/bin", TMPDIR=str(tmp_path))
+                               PATH=_no_mpv_path(tmp_path), TMPDIR=str(tmp_path))
     assert rc == 4 and "needs mpv" in err and "--no-play" in err
 
 
@@ -447,6 +459,7 @@ async def test_toggle_and_seek_name_the_missing_socat_while_playback_exists(tmp_
     assert rc == 1 and "no playback" in err
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="afplay is macOS's player")
 async def test_stop_ends_an_afplay_and_toggle_says_it_needs_mpv(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
